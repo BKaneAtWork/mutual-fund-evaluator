@@ -174,11 +174,11 @@ class CompleteCapellaRAG:
         capella_connection_string: str,
         capella_username: str,
         capella_password: str,
-        bucket_name: str = "pdf_vectors",
-        scope_name: str = "_default",
-        collection_name: str = "chunks",
+        bucket_name: str,
+        scope_name: str,
+        collection_name: str,
+        embedding_model_name: str, 
         device: str = None,
-        embedding_model_name: str = "all-MiniLM-L6-v2",
         chunk_size: int = 1000,
         chunk_overlap: int = 200
     ):

@@ -102,9 +102,9 @@ Ensure your Couchbase cluster has:
 - Appropriate user permissions for read/write operations
 
 ### OpenAI Models
-The application uses OpenAI's embedding models. Supported models:
-- `text-embedding-ada-002` (recommended)
-- Custom model configurations available in the code
+The application uses OpenAI's embedding models. 
+- Defaul model is `all-MiniLM-L6-v2` 
+- Custom model selection available via configuration
 
 ## API Endpoints
 
