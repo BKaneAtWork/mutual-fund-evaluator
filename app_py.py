@@ -273,15 +273,23 @@ def ask_question():
             "--capella-password", CAPELLA_CONFIG["password"],
             "--connection-string", CAPELLA_CONFIG["connection_string"],
             "--bucket", CAPELLA_CONFIG["bucket"],
-            "--collection", CAPELLA_CONFIG["collection"],
             "--scope", CAPELLA_CONFIG["scope"],
+            "--collection", CAPELLA_CONFIG["collection"],
             "--show-sources"
         ]
         
         if use_fallback:
             command.append("--use-fallback")
         
-        app.logger.info(f"Executing RAG query command: {' '.join(command[:-2] + ['--capella-password', '[REDACTED]'])}")
+        # Redact sensitive values for logging
+        sanitized_command = [
+            '[REDACTED]' if (
+                command[i - 1] in ["--capella-password"]
+            ) else part
+            for i, part in enumerate(command)
+        ]
+
+        app.logger.info(f"Executing RAG query command: {' '.join(sanitized_command)}")
         
         # Execute the command and capture output
         try:
