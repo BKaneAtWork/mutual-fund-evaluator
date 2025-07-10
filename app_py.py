@@ -1056,4 +1056,4 @@ if __name__ == '__main__':
     print(f"  - Default top-k: {RAG_CONFIG['default_top_k']}")
     print(f"  - Embedding model: {RAG_CONFIG['embedding_model']}")
     
-    app.run(debug=True, host='0.0.0.0', port=5005)
+    app.run(debug=True, host='0.0.0.0', port=5000)
