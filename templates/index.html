@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Document Chat AI</title>
+<style>
+    * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+    }
+
+    body {
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        background: #f5f7fa;
+        height: 100vh;
+        overflow: hidden;
+    }
+
+    .header {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: white;
+        padding: 10px 20px;
+        text-align: center;
+        box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+    }
+
+    .header h1 {
+        font-size: 1.6rem;
+        font-weight: 600;
+    }
+
+    .main-container {
+        display: grid;
+        grid-template-columns: 280px 1fr 260px;
+        gap: 10px;
+        padding: 10px;
+        height: calc(100vh - 60px);
+    }
+
+    .panel {
+        background: white;
+        border-radius: 8px;
+        box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+        border: 1px solid #e1e8ed;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .panel-header {
+        padding: 10px 15px;
+        border-bottom: 1px solid #e1e8ed;
+        font-weight: 600;
+        color: #1a202c;
+        background: #f8fafc;
+        border-radius: 8px 8px 0 0;
+        font-size: 0.9rem;
+    }
+
+    .panel-content {
+        flex: 1;
+        overflow-y: auto;
+        padding: 10px;
+    }
+
+    /* Upload Panel */
+    .upload-area {
+        border: 2px dashed #cbd5e0;
+        border-radius: 6px;
+        padding: 15px;
+        text-align: center;
+        margin-bottom: 10px;
+        transition: all 0.3s ease;
+        cursor: pointer;
+        font-size: 0.9rem;
+    }
+
+    .upload-area:hover {
+        border-color: #667eea;
+        background: #f7fafc;
+    }
+
+    .upload-area.dragover {
+        border-color: #667eea;
+        background: #ebf4ff;
+    }
+
+    .btn {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: white;
+        border: none;
+        padding: 8px 16px;
+        border-radius: 5px;
+        cursor: pointer;
+        font-weight: 500;
+        transition: all 0.3s ease;
+        font-size: 0.85rem;
+    }
+
+    .btn:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
+    }
+
+    .btn:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+        transform: none;
+    }
+
+    .btn-small {
+        padding: 4px 10px;
+        font-size: 0.8rem;
+    }
+
+    /* Documents Panel */
+    .document-item {
+        padding: 8px;
+        border: 1px solid #e1e8ed;
+        border-radius: 5px;
+        margin-bottom: 6px;
+        background: #f8fafc;
+        font-size: 0.85rem;
+    }
+
+    .document-name {
+        font-weight: 500;
+        color: #2d3748;
+        margin-bottom: 4px;
+    }
+
+    .document-status {
+        font-size: 0.8rem;
+        padding: 2px 6px;
+        border-radius: 10px;
+        display: inline-block;
+    }
+
+    .status-uploaded { background: #fed7d7; color: #c53030; }
+    .status-vectorizing { background: #feebc8; color: #dd6b20; }
+    .status-ready { background: #c6f6d5; color: #38a169; }
+    .status-error { background: #feb2b2; color: #e53e3e; }
+
+    /* Chat Panel */
+    .chat-area {
+        height: 180px;
+        overflow-y: auto;
+        border: 1px solid #e1e8ed;
+        border-radius: 5px;
+        padding: 8px;
+        margin-bottom: 10px;
+        background: #f8fafc;
+        font-size: 0.9rem;
+    }
+
+    .message {
+        margin-bottom: 10px;
+        padding: 8px;
+        border-radius: 6px;
+        font-size: 0.9rem;
+    }
+
+    .message.user {
+        background: #e2e8f0;
+        margin-left: 15px;
+    }
+
+    .message.assistant {
+        background: #ebf4ff;
+        margin-right: 15px;
+    }
+
+    .input-group {
+        display: flex;
+        gap: 6px;
+    }
+
+    .chat-input {
+        flex: 1;
+        padding: 8px;
+        border: 1px solid #e1e8ed;
+        border-radius: 5px;
+        font-size: 0.9rem;
+    }
+
+    .settings {
+        margin-bottom: 10px;
+    }
+
+    .setting-group {
+        margin-bottom: 8px;
+    }
+
+    .setting-label {
+        display: block;
+        margin-bottom: 4px;
+        font-weight: 500;
+        color: #4a5568;
+        font-size: 0.85rem;
+    }
+
+    .setting-input {
+        width: 100%;
+        padding: 6px;
+        border: 1px solid #e1e8ed;
+        border-radius: 4px;
+        font-size: 0.9rem;
+    }
+
+    .checkbox-group {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.85rem;
+    }
+
+    /* Progress indicator */
+    .progress {
+        display: none;
+        text-align: center;
+        padding: 8px;
+        color: #667eea;
+        font-size: 0.9rem;
+    }
+
+    /* Responsive */
+    @media (max-width: 1024px) {
+        .main-container {
+            grid-template-columns: 1fr;
+            grid-template-rows: auto auto 1fr;
+            height: calc(100vh - 60px);
+        }
+        
+        .panel {
+            min-height: 150px;
+        }
+        
+        .chat-area {
+            height: 120px;
+        }
+    }
+</style>
+</head>
+<body>
+<div class="header">
+    <h1>Document Chat AI</h1>
+</div>
+
+<div class="main-container">
+    <!-- Upload Panel -->
+    <div class="panel">
+        <div class="panel-header">📄 Upload Documents</div>
+        <div class="panel-content">
+            <div class="upload-area" id="uploadArea">
+                <div>📁 Drop files here or click to upload</div>
+                <small>Supports PDF, DOCX, TXT files</small>
+                <input type="file" id="fileInput" accept=".pdf,.docx,.txt" multiple style="display: none;">
+            </div>
+            <div id="uploadedFiles"></div>
+            <div class="progress" id="uploadProgress">
+                <div>⏳ Processing...</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Chat Panel -->
+    <div class="panel">
+        <div class="panel-header">💬 Ask Questions</div>
+        <div class="panel-content">
+            <div class="chat-area" id="chatArea">
+                <div class="message assistant">
+                    <strong>Assistant:</strong> Hello! Upload some documents and I'll help you find information from them.
+                </div>
+            </div>
+            
+            <div class="settings">
+                <div class="setting-group">
+                    <label class="setting-label">Number of sources (Top-K):</label>
+                    <input type="number" class="setting-input" id="topK" value="3" min="1" max="10">
+                </div>
+                <div class="checkbox-group">
+                    <input type="checkbox" id="useFallback" checked>
+                    <label for="useFallback">Use lightweight model</label>
+                </div>
+            </div>
+
+            <div class="input-group">
+                <input type="text" class="chat-input" id="questionInput" placeholder="Ask a question about your documents...">
+                <button class="btn" id="askButton">Ask</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Documents Panel -->
+    <div class="panel">
+        <div class="panel-header">📚 My Documents</div>
+        <div class="panel-content" id="documentsPanel">
+            <div style="text-align: center; color: #a0aec0; padding: 15px; font-size: 0.9rem;">
+                No documents uploaded yet
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Global variables
+    let uploadedDocuments = [];
+
+    // DOM elements
+    const uploadArea = document.getElementById('uploadArea');
+    const fileInput = document.getElementById('fileInput');
+    const uploadProgress = document.getElementById('uploadProgress');
+    const uploadedFiles = document.getElementById('uploadedFiles');
+    const chatArea = document.getElementById('chatArea');
+    const questionInput = document.getElementById('questionInput');
+    const askButton = document.getElementById('askButton');
+    const documentsPanel = document.getElementById('documentsPanel');
+    const topKInput = document.getElementById('topK');
+    const useFallbackInput = document.getElementById('useFallback');
+
+    // Upload area events
+    uploadArea.addEventListener('click', () => fileInput.click());
+    uploadArea.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        uploadArea.classList.add('dragover');
+    });
+    uploadArea.addEventListener('dragleave', () => {
+        uploadArea.classList.remove('dragover');
+    });
+    uploadArea.addEventListener('drop', (e) => {
+        e.preventDefault();
+        uploadArea.classList.remove('dragover');
+        handleFiles(e.dataTransfer.files);
+    });
+
+    fileInput.addEventListener('change', (e) => {
+        handleFiles(e.target.files);
+    });
+
+    // Handle file uploads
+    async function handleFiles(files) {
+        for (let file of files) {
+            await uploadFile(file);
+        }
+        updateDocumentsPanel();
+    }
+
+    async function uploadFile(file) {
+        const formData = new FormData();
+        formData.append('file', file);
+
+        try {
+            showProgress(true);
+            const response = await fetch('/upload_pdf', {
+                method: 'POST',
+                body: formData
+            });
+
+            const result = await response.json();
+            if (response.ok) {
+                uploadedDocuments.push(result.document);
+                addChatMessage('system', `✅ Uploaded: ${file.name}`);
+            } else {
+                addChatMessage('system', `❌ Upload failed: ${result.error}`);
+            }
+        } catch (error) {
+            addChatMessage('system', `❌ Upload error: ${error.message}`);
+        } finally {
+            showProgress(false);
+        }
+    }
+
+    // Vectorize document
+    async function vectorizeDocument(docId) {
+        try {
+            const response = await fetch('/vectorize', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ document_id: docId })
+            });
+
+            const result = await response.json();
+            if (response.ok) {
+                // Update document status
+                const doc = uploadedDocuments.find(d => d.id === docId);
+                if (doc) {
+                    doc.status = 'ready';
+                    doc.vectorized = true;
+                }
+                updateDocumentsPanel();
+                addChatMessage('system', `✅ Vectorized: ${result.document.original_name}`);
+            } else {
+                addChatMessage('system', `❌ Vectorization failed: ${result.error}`);
+            }
+        } catch (error) {
+            addChatMessage('system', `❌ Vectorization error: ${error.message}`);
+        }
+    }
+
+    // Ask question
+    async function askQuestion() {
+        const question = questionInput.value.trim();
+        if (!question) return;
+
+        const vectorizedDocs = uploadedDocuments.filter(d => d.vectorized);
+        if (vectorizedDocs.length === 0) {
+            addChatMessage('system', '⚠️ Please upload and vectorize documents first');
+            return;
+        }
+
+        addChatMessage('user', question);
+        questionInput.value = '';
+        askButton.disabled = true;
+
+        try {
+            const response = await fetch('/ask_question', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    question: question,
+                    top_k: parseInt(topKInput.value),
+                    use_fallback: useFallbackInput.checked,
+                    selected_documents: vectorizedDocs.map(d => d.id)
+                })
+            });
+
+            const result = await response.json();
+            if (response.ok) {
+                addChatMessage('assistant', result.answer);
+                if (result.sources && result.sources.length > 0) {
+                    addChatMessage('system', `📖 Sources: ${result.queried_documents.join(', ')}`);
+                }
+            } else {
+                addChatMessage('system', `❌ Error: ${result.error}`);
+            }
+        } catch (error) {
+            addChatMessage('system', `❌ Question error: ${error.message}`);
+        } finally {
+            askButton.disabled = false;
+        }
+    }
+
+    // UI helper functions
+    function addChatMessage(type, message) {
+        const messageDiv = document.createElement('div');
+        messageDiv.className = `message ${type}`;
+        
+        if (type === 'user') {
+            messageDiv.innerHTML = `<strong>You:</strong> ${message}`;
+        } else if (type === 'assistant') {
+            messageDiv.innerHTML = `<strong>Assistant:</strong> ${message}`;
+        } else {
+            messageDiv.innerHTML = message;
+        }
+        
+        chatArea.appendChild(messageDiv);
+        chatArea.scrollTop = chatArea.scrollHeight;
+    }
+
+    function showProgress(show) {
+        uploadProgress.style.display = show ? 'block' : 'none';
+    }
+
+    function updateDocumentsPanel() {
+        if (uploadedDocuments.length === 0) {
+            documentsPanel.innerHTML = '<div style="text-align: center; color: #a0aec0; padding: 15px; font-size: 0.9rem;">No documents uploaded yet</div>';
+            return;
+        }
+
+        documentsPanel.innerHTML = uploadedDocuments.map(doc => `
+            <div class="document-item">
+                <div class="document-name">${doc.original_name}</div>
+                <div class="document-status status-${doc.status}">${doc.status}</div>
+                ${!doc.vectorized ? `<button class="btn btn-small" onclick="vectorizeDocument('${doc.id}')" style="margin-top: 4px;">Vectorize</button>` : ''}
+            </div>
+        `).join('');
+    }
+
+    // Event listeners
+    askButton.addEventListener('click', askQuestion);
+    questionInput.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') askQuestion();
+    });
+
+    // Load existing documents on page load
+    fetch('/documents')
+        .then(response => response.json())
+        .then(data => {
+            uploadedDocuments = data.documents || [];
+            updateDocumentsPanel();
+        })
+        .catch(error => console.error('Error loading documents:', error));
+</script>
+</body>
+</html>
