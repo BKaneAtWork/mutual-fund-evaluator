@@ -26,15 +26,6 @@ os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
 os.makedirs(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'templates'), exist_ok=True)
 
 # Couchbase Capella configuration - loaded from environment variables for security
-# CAPELLA_CONFIG = {
-#     "connection_string": "couchbases://cb.hxdufdz4y5boruny.cloud.couchbase.com?tls_verify=no_verify",
-#     "username": "pdf",
-#     "password": "Pdf1234!",
-#     "bucket": "pdf_vectors",
-#     "collection": "chunks",
-#     "scope": "_default"
-# }
-
 CAPELLA_CONFIG = {
     "connection_string": os.getenv("COUCHBASE_CONNECTION_STRING"),
     "username": os.getenv("COUCHBASE_USERNAME"),
@@ -1054,7 +1045,6 @@ if __name__ == '__main__':
         print("  - CAPELLA_SCOPE (optional)")
     
     print(f"Using Python executable: {PYTHON_EXECUTABLE}")
-    # print(f"Server running at http://127.0.0.1:5005/")
     print(f"Server running at http://localhost:{SERVER_PORT}/")
     
     # Create the HTML template
