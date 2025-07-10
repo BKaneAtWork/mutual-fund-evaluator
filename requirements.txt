@@ -1,0 +1,12 @@
+flask
+werkzeug
+PyPDF2
+python-docx
+python-dotenv
+numpy
+pandas
+torch
+transformers
+sentence-transformers
+openai
+couchbase
