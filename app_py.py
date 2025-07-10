@@ -40,9 +40,9 @@ SERVER_PORT = os.getenv("SERVER_PORT", "5000")
 
 # RAG Configuration
 RAG_CONFIG = {
-    "use_fallback_by_default": True,  # Use smaller model by default to avoid memory issues
-    "default_top_k": 3,
-    "embedding_model": "all-MiniLM-L6-v2"  # Lightweight embedding model
+    "use_fallback_by_default": os.getenv("RAG_USE_FALLBACK_BY_DEFAULT"),  
+    "default_top_k": os.getenv("RAG_DEFAULT_TOP_K"),
+    "embedding_model": os.getenv("RAG_EMBEDDING_MODEL", "all-MiniLM-L6-v2")  # Default to a lightweight model  
 }
 
 # Global document store
@@ -65,7 +65,7 @@ def get_script_path() -> str:
 
 def validate_capella_config() -> bool:
     """Validate that all required Capella configuration is present."""
-    required_fields = ["connection_string", "username", "password", "bucket", "collection", "scope"]
+    required_fields = ["connection_string", "username", "password", "bucket", "scope", "collection"]
     return all(CAPELLA_CONFIG.get(field) for field in required_fields)
 
 
@@ -167,12 +167,21 @@ def vectorize_pdf():
             "--capella-password", CAPELLA_CONFIG["password"],
             "--connection-string", CAPELLA_CONFIG["connection_string"],
             "--bucket", CAPELLA_CONFIG["bucket"],
-            "--collection", CAPELLA_CONFIG["collection"],
             "--scope", CAPELLA_CONFIG["scope"],
+            "--collection", CAPELLA_CONFIG["collection"],
             "--embedding-model", RAG_CONFIG["embedding_model"]
         ]
         
-        app.logger.info(f"Executing command: {' '.join(command[:-2] + ['--capella-password', '[REDACTED]'])}")
+         # Redact sensitive values for logging
+        sanitized_command = [
+            '[REDACTED]' if (
+                command[i - 1] in ["--capella-password"]
+            ) else part
+            for i, part in enumerate(command)
+        ]
+
+        app.logger.info(f"Executing command: {' '.join(sanitized_command)}")
+
         
         # Execute the command
         result = subprocess.run(
@@ -455,8 +464,8 @@ def get_config():
             "connection_string": CAPELLA_CONFIG["connection_string"],
             "username": CAPELLA_CONFIG["username"],
             "bucket": CAPELLA_CONFIG["bucket"],
-            "collection": CAPELLA_CONFIG["collection"],
-            "scope": CAPELLA_CONFIG["scope"]
+            "scope": CAPELLA_CONFIG["scope"],
+            "collection": CAPELLA_CONFIG["collection"]
             # Note: password is intentionally excluded for security
         }
     })

@@ -14,11 +14,13 @@ An AI-powered strategy platform that integrates Couchbase for data storage and O
 
 ```
 ai-east-strat/
-├── app_py.py              # Flask web server
-├── capella-mpt-rag.py     # Document parsing and embedding logic
-├── requirements.txt       # Python dependencies
+├── app_py.py             # Flask web server
+├── capella-mpt-rag.py    # Document parsing and embedding logic
+├── requirements.txt      # Python dependencies
 ├── setup.py              # Packaging script
 ├── .gitignore            # Git exclusions
+├── .env                  # environment variables
+├── LICENSE               # license
 └── README.md             # Project documentation
 ```
 
@@ -55,6 +57,11 @@ Create a `.env` file in the project root:
 # OpenAI Configuration
 OPENAI_API_KEY=your_openai_api_key_here
 
+# RAG Configuration
+RAG_USE_FALLBACK_BY_DEFAULT=True  # Use smaller model by default to avoid memory issues
+RAG_DEFAULT_TOP_K=your_number_of_results  # Default number of top results to return
+RAG_EMBEDDING_MODEL=your_model  # Defaults to all-MiniLM-L6-v2, a lightweight embedding model
+
 # Couchbase Capella Configuration
 COUCHBASE_CONNECTION_STRING=couchbases://your-cluster-url
 COUCHBASE_USERNAME=your_username
@@ -64,7 +71,7 @@ COUCHBASE_SCOPE=your_scope_name
 COUCHBASE_COLLECTION=your_collection_name
 
 # Python app configuration
-SERVER_PORT=your_local_free_port
+SERVER_PORT=your_local_free_port # Defaults to 5000
 ```
 
 ## Usage
