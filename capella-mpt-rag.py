@@ -175,8 +175,8 @@ class CompleteCapellaRAG:
         capella_username: str,
         capella_password: str,
         bucket_name: str = "pdf_vectors",
-        collection_name: str = "chunks",
         scope_name: str = "_default",
+        collection_name: str = "chunks",
         device: str = None,
         embedding_model_name: str = "all-MiniLM-L6-v2",
         chunk_size: int = 1000,
@@ -197,8 +197,8 @@ class CompleteCapellaRAG:
         self.capella_username = capella_username
         self.capella_password = capella_password
         self.bucket_name = bucket_name
-        self.collection_name = collection_name
         self.scope_name = scope_name
+        self.collection_name = collection_name
         self.index_name = f"{self.bucket_name}_vector_index"
         
         # Initialize document processor
@@ -559,15 +559,14 @@ def main():
                        help="Couchbase Capella username")
     parser.add_argument("--capella-password", "-p", required=True,
                        help="Couchbase Capella password")
-    parser.add_argument("--connection-string", "-s",
-                       default="couchbases://cb.0pjzyc2efdadlu6.cloud.couchbase.com",
+    parser.add_argument("--connection-string", "-s", required=True,
                        help="Couchbase Capella connection string")
     parser.add_argument("--bucket", "-b", default="pdf_vectors",
                        help="Couchbase bucket name")
-    parser.add_argument("--collection", default="chunks",
-                       help="Couchbase collection name")
-    parser.add_argument("--scope", default="_default",
+    parser.add_argument("--scope", "-S", default="_default",
                        help="Couchbase scope name")
+    parser.add_argument("--collection", "-c", default="chunks",
+                       help="Couchbase collection name")
     
     # Processing arguments
     parser.add_argument("--chunk-size", type=int, default=1000,
@@ -586,8 +585,8 @@ def main():
             capella_username=args.capella_username,
             capella_password=args.capella_password,
             bucket_name=args.bucket,
-            collection_name=args.collection,
             scope_name=args.scope,
+            collection_name=args.collection,
             embedding_model_name=args.embedding_model,
             chunk_size=args.chunk_size,
             chunk_overlap=args.chunk_overlap
