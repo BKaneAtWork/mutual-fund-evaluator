@@ -7,6 +7,11 @@ import traceback
 from typing import Dict, List, Optional, Tuple
 from flask import Flask, request, render_template, jsonify, send_from_directory
 from werkzeug.utils import secure_filename
+from dotenv import load_dotenv
+
+# Load environment variables from .env file
+load_dotenv()
+
 
 # Create the Flask app with explicit template folder
 app = Flask(__name__, template_folder='templates')
@@ -21,14 +26,26 @@ os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
 os.makedirs(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'templates'), exist_ok=True)
 
 # Couchbase Capella configuration - loaded from environment variables for security
+# CAPELLA_CONFIG = {
+#     "connection_string": "couchbases://cb.hxdufdz4y5boruny.cloud.couchbase.com?tls_verify=no_verify",
+#     "username": "pdf",
+#     "password": "Pdf1234!",
+#     "bucket": "pdf_vectors",
+#     "collection": "chunks",
+#     "scope": "_default"
+# }
+
 CAPELLA_CONFIG = {
-    "connection_string": "couchbases://cb.hxdufdz4y5boruny.cloud.couchbase.com?tls_verify=no_verify",
-    "username": "pdf",
-    "password": "Pdf1234!",
-    "bucket": "pdf_vectors",
-    "collection": "chunks",
-    "scope": "_default"
+    "connection_string": os.getenv("COUCHBASE_CONNECTION_STRING"),
+    "username": os.getenv("COUCHBASE_USERNAME"),
+    "password": os.getenv("COUCHBASE_PASSWORD"),
+    "bucket": os.getenv("COUCHBASE_BUCKET"),
+    "scope": os.getenv("COUCHBASE_SCOPE"),
+    "collection": os.getenv("COUCHBASE_COLLECTION")
 }
+
+# Server configuration
+SERVER_PORT = os.getenv("SERVER_PORT", "5000")
 
 # RAG Configuration
 RAG_CONFIG = {
@@ -1037,7 +1054,7 @@ if __name__ == '__main__':
         print("  - CAPELLA_SCOPE (optional)")
     
     print(f"Using Python executable: {PYTHON_EXECUTABLE}")
-    print(f"Server running at http://127.0.0.1:5000/")
+    # print(f"Server running at http://127.0.0.1:5005/")
     
     # Create the HTML template
     create_index_html()
@@ -1056,4 +1073,8 @@ if __name__ == '__main__':
     print(f"  - Default top-k: {RAG_CONFIG['default_top_k']}")
     print(f"  - Embedding model: {RAG_CONFIG['embedding_model']}")
     
-    app.run(debug=True, host='0.0.0.0', port=5000)
+    # app.run(debug=True, host='0.0.0.0', port=5005)
+    app.run(debug=True, host='0.0.0.0', port=SERVER_PORT)
+    print("Flask app started successfully.")
+    print("You can access the app at http://localhost:{SERVER_PORT}/")
+    

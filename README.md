@@ -55,11 +55,16 @@ Create a `.env` file in the project root:
 # OpenAI Configuration
 OPENAI_API_KEY=your_openai_api_key_here
 
-# Couchbase Configuration
-COUCHBASE_CONN_STRING=couchbases://your-cluster-url
+# Couchbase Capella Configuration
+COUCHBASE_CONNECTION_STRING=couchbases://your-cluster-url
 COUCHBASE_USERNAME=your_username
 COUCHBASE_PASSWORD=your_password
 COUCHBASE_BUCKET=your_bucket_name
+COUCHBASE_SCOPE=your_scope_name
+COUCHBASE_COLLECTION=your_collection_name
+
+# Python app configuration
+SERVER_PORT=your_local_free_port
 ```
 
 ## Usage
@@ -68,7 +73,7 @@ COUCHBASE_BUCKET=your_bucket_name
 ```bash
 python app_py.py
 ```
-The Flask server will start on `http://localhost:5000` by default.
+The Flask server will start on `http://localhost:5000` by default or the port you've defined.
 
 ### Run Document Processing
 ```bash
