@@ -75,7 +75,7 @@ python app_py.py
 ```
 The Flask server will start on `http://localhost:5000` by default or the port you've defined.
 
-### Run Document Processing
+### Run Document Processing Manually
 ```bash
 python capella-mpt-rag.py --help
 ```
@@ -112,16 +112,16 @@ The application uses OpenAI's embedding models. Supported models:
 ### Common Issues
 
 **Connection Error**: Verify your Couchbase connection string and credentials
-```bash
+<!-- ```bash
 # Test connection
 python -c "from couchbase.cluster import Cluster; print('Testing connection...')"
-```
+``` -->
 
 **OpenAI API Error**: Check your API key and usage limits
-```bash
+<!-- ```bash
 # Verify API key
 python -c "import openai; print('API key configured')"
-```
+``` -->
 
 **Memory Issues**: For large documents, consider processing in batches or increasing system memory
 
