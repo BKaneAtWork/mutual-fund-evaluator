@@ -1055,6 +1055,7 @@ if __name__ == '__main__':
     
     print(f"Using Python executable: {PYTHON_EXECUTABLE}")
     # print(f"Server running at http://127.0.0.1:5005/")
+    print(f"Server running at http://localhost:{SERVER_PORT}/")
     
     # Create the HTML template
     create_index_html()
@@ -1072,9 +1073,6 @@ if __name__ == '__main__':
     print(f"  - Use fallback by default: {RAG_CONFIG['use_fallback_by_default']}")
     print(f"  - Default top-k: {RAG_CONFIG['default_top_k']}")
     print(f"  - Embedding model: {RAG_CONFIG['embedding_model']}")
-    
-    # app.run(debug=True, host='0.0.0.0', port=5005)
+
     app.run(debug=True, host='0.0.0.0', port=SERVER_PORT)
-    print("Flask app started successfully.")
-    print("You can access the app at http://localhost:{SERVER_PORT}/")
     
