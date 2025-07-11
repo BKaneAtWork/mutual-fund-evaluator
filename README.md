@@ -11,9 +11,11 @@ An AI-powered strategy platform that integrates Couchbase for data storage and O
 - **Web Interface**: Flask-based web application for easy interaction
 
 ## Project Structure
-
 ```
 ai-east-strat/
+├── assets/
+│   ├── architecture.png
+│   └── architecture.drawio
 ├── app_py.py             # Flask web server
 ├── capella-mpt-rag.py    # Document parsing and embedding logic
 ├── requirements.txt      # Python dependencies
@@ -23,6 +25,10 @@ ai-east-strat/
 ├── LICENSE               # license
 └── README.md             # Project documentation
 ```
+
+## Architecture Overview
+
+![Architecture Diagram](assets/architecture.png)
 
 ## Prerequisites
 
