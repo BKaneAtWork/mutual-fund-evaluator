@@ -47,7 +47,7 @@ cd ai-east-strat
 
 ### 2. Create Virtual Environment
 ```bash
-python -m venv venv
+python3 -m venv venv
 source venv/bin/activate   # On Windows: venv\Scripts\activate
 ```
 
@@ -64,9 +64,12 @@ Create a `.env` file in the project root:
 OPENAI_API_KEY=your_openai_api_key_here
 
 # RAG Configuration
-RAG_USE_FALLBACK_BY_DEFAULT=True  # Use smaller model by default to avoid memory issues
-RAG_DEFAULT_TOP_K=your_number_of_results  # Default number of top results to return
-RAG_EMBEDDING_MODEL=your_model  # Defaults to all-MiniLM-L6-v2, a lightweight embedding model
+# Use smaller model by default to avoid memory issues
+RAG_USE_FALLBACK_BY_DEFAULT=True  
+# Default number of top results to return
+RAG_DEFAULT_TOP_K=5  
+# Lightweight embedding model
+RAG_EMBEDDING_MODEL=all-MiniLM-L6-v2
 
 # Couchbase Capella Configuration
 COUCHBASE_CONNECTION_STRING=couchbases://your-cluster-url
@@ -77,7 +80,8 @@ COUCHBASE_SCOPE=your_scope_name
 COUCHBASE_COLLECTION=your_collection_name
 
 # Python app configuration
-SERVER_PORT=your_local_free_port # Defaults to 5000
+# Defaults to 5000
+SERVER_PORT=your_local_free_port 
 ```
 
 ## Usage
