@@ -12,6 +12,7 @@ from dotenv import load_dotenv
 # Load environment variables from .env file
 load_dotenv()
 
+#comment to test changes
 
 # Create the Flask app with explicit template folder
 app = Flask(__name__, template_folder='templates')
