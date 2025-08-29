@@ -259,14 +259,18 @@ def ask_question():
             return jsonify({"error": "Capella configuration is incomplete"}), 500
         
         # If no documents selected, use all vectorized documents
-        if not selected_docs:
-            selected_docs = [doc_id for doc_id, doc_info in uploaded_documents.items() 
-                            if doc_info.get('vectorized', False)]
+        # if not selected_docs:
+        #     selected_docs = [doc_id for doc_id, doc_info in uploaded_documents.items() 
+        #                     if doc_info.get('vectorized', False)]
         
+        # if not selected_docs:
+        #     app.logger.error("No vectorized documents available for querying.")
+        #     return jsonify({"error": "No vectorized documents available for querying"}), 400
+      
         if not selected_docs:
-            app.logger.error("No vectorized documents available for querying.")
-            return jsonify({"error": "No vectorized documents available for querying"}), 400
-        
+            app.logger.info("No local docs selected, querying Capella collection directly.")
+            # Don’t block — just query Capella
+
         rag_script = get_script_path()
         if not os.path.exists(rag_script):
             app.logger.error(f"RAG script not found at {rag_script}")
@@ -957,8 +961,8 @@ def create_index_html():
 
         const vectorizedDocs = uploadedDocuments.filter(d => d.vectorized);
         if (vectorizedDocs.length === 0) {
-            addChatMessage('system', '⚠️ Please upload and vectorize documents first');
-            return;
+            addChatMessage('system', '⚠️ Previously uploaded docs are being used');
+           // return;
         }
 
         addChatMessage('user', question);
