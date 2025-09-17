@@ -41,24 +41,6 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-def get_bedrock_embedding(texts: List[str]) -> List[List[float]]:
-    results = []
-    for text in texts:
-        body = json.dumps({"inputText": text})
-        response = bedrock_runtime.invoke_model(
-            modelId="amazon.titan-embed-text-v1",
-            body=body,
-            contentType="application/json"
-        )
-        embedding = json.loads(response["body"].read())["embedding"]
-        results.append(embedding)
-    return results
-
-
-# Initialize Bedrock runtime client
-#bedrock_runtime = boto3.client("bedrock-runtime", region_name="us-east-1")
-
-
 class DocumentProcessor:
     """Handles document loading, chunking, and text extraction."""
     
