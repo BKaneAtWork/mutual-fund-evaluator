@@ -27,24 +27,37 @@ import couchbase.search as search
 import couchbase.subdocument as subdoc
 from couchbase.exceptions import DocumentNotFoundException
 
-# SentenceTransformers for embedding
-from sentence_transformers import SentenceTransformer
-
-# Transformers for generation only
-from transformers import AutoTokenizer, AutoModelForCausalLM, pipeline
-
-# OpenAI SDK
-from openai import OpenAI
-
+# Amazon Bedrock
+import json
+import boto3    # AWS SDK for Python
 
 load_dotenv()
 
 # Setup logging
 logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+    level=logging.DEBUG,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    force=True
 )
 logger = logging.getLogger(__name__)
+
+def get_bedrock_embedding(texts: List[str]) -> List[List[float]]:
+    results = []
+    for text in texts:
+        body = json.dumps({"inputText": text})
+        response = bedrock_runtime.invoke_model(
+            modelId="amazon.titan-embed-text-v1",
+            body=body,
+            contentType="application/json"
+        )
+        embedding = json.loads(response["body"].read())["embedding"]
+        results.append(embedding)
+    return results
+
+
+# Initialize Bedrock runtime client
+#bedrock_runtime = boto3.client("bedrock-runtime", region_name="us-east-1")
+
 
 class DocumentProcessor:
     """Handles document loading, chunking, and text extraction."""
@@ -177,7 +190,9 @@ class CompleteCapellaRAG:
         bucket_name: str,
         scope_name: str,
         collection_name: str,
-        embedding_model_name: str, 
+        embedding_model: str,
+        generation_model: str, 
+        region: str, 
         device: str = None,
         chunk_size: int = 1000,
         chunk_overlap: int = 200
@@ -204,10 +219,29 @@ class CompleteCapellaRAG:
         # Initialize document processor
         self.doc_processor = DocumentProcessor(chunk_size, chunk_overlap)
         
-        # Initialize SentenceTransformer embedding model
-        logger.info(f"Loading SentenceTransformer model: {embedding_model_name}")
-        self.embedding_model_name = embedding_model_name
-        self.sentence_transformer = SentenceTransformer(embedding_model_name, device=self.device)
+        # Capture embedding model from CLI or environment
+        self.embedding_model = embedding_model or os.getenv("RAG_EMBEDDING_MODEL")
+        if not self.embedding_model:
+            logger.error("No embedding model specified. Set --embedding-model or RAG_EMBEDDING_MODEL.")
+        else:
+            logger.info(f"Using embedding model: {self.embedding_model}")
+
+        # Capture generation model from CLI or environment
+        self.generation_model = generation_model or os.getenv("RAG_GENERATION_MODEL")
+        if not self.generation_model:
+            logger.error("No generation model specified. Set --generation-model or RAG_GENERATION_MODEL.")
+        else:
+            logger.info(f"Using generation model: {self.generation_model}")
+
+        # Capture AWS region from CLI or environment
+        self.region = region or os.getenv("AWS_DEFAULT_REGION")
+        if not self.region:
+            logger.error("No region specified. Set --aws-region or AWS_DEFAULT_REGION.")
+        else:
+            logger.info(f"Using region: {self.region}")
+
+        # Initialize Bedrock client
+        self.bedrock = boto3.client("bedrock-runtime", region_name=self.region)
         
         # Initialize Couchbase connection
         self._init_couchbase()
@@ -260,27 +294,44 @@ class CompleteCapellaRAG:
             logger.error(traceback.format_exc())
             raise
     
-    def _embed_text(self, text: str) -> np.ndarray:
-        """Create an embedding for a text string using SentenceTransformers."""
+    def _embed_text(self, text: str):
+        """
+        Generate an embedding for the given text using Bedrock.
+        Returns a Python list, safe for JSON storage in Couchbase.
+        """
         try:
-            # Generate embedding using SentenceTransformers
-            embedding = self.sentence_transformer.encode(
-                text, 
-                convert_to_numpy=True,
-                normalize_embeddings=True  # Normalize for better similarity comparison
+            body = json.dumps({"inputText": text})
+            response = self.bedrock.invoke_model(
+                modelId=self.embedding_model,
+                body=body,
+                contentType="application/json",
+                accept="application/json"
             )
-            return embedding
+            result = json.loads(response["body"].read())
+
+            # Titan models return { "embedding": [floats...] }
+            if "embedding" in result:
+                return result["embedding"]
+
+            # Cohere-style models return { "embeddings": { "values": [floats...] } }
+            if "embeddings" in result and "values" in result["embeddings"]:
+                return result["embeddings"]["values"]
+
+            raise ValueError(f"Unexpected embedding response format: {result}")
+
         except Exception as e:
-            logger.error(f"Error generating embedding: {str(e)}")
+            logger.error(f"Error generating embedding: {e}")
             raise
+
+
     
     def upload_document(self, file_path: str) -> bool:
         """
         Upload and process a document: extract text, chunk it, vectorize, and store in Couchbase.
-        
+
         Args:
             file_path: Path to the document file
-            
+
         Returns:
             bool: True if successful, False otherwise
         """
@@ -289,41 +340,41 @@ class CompleteCapellaRAG:
             if not file_path.exists():
                 logger.error(f"File does not exist: {file_path}")
                 return False
-            
+
             # Check if document was already processed
             doc_hash = self._get_file_hash(str(file_path))
             if doc_hash in self.processed_docs:
                 logger.info(f"Document {file_path.name} already processed, skipping...")
                 return True
-            
+
             logger.info(f"Processing document: {file_path.name}")
-            
+
             # Extract text from document
             text = self.doc_processor.extract_text(str(file_path))
             if not text.strip():
                 logger.warning(f"No text extracted from {file_path.name}")
                 return False
-            
+
             logger.info(f"Extracted {len(text)} characters from {file_path.name}")
-            
+
             # Chunk the text
             chunks = self.doc_processor.chunk_text(text, file_path.name)
             if not chunks:
                 logger.warning(f"No chunks created from {file_path.name}")
                 return False
-            
+
             # Vectorize and store chunks
             successful_chunks = 0
             for i, chunk in enumerate(chunks):
                 try:
-                    # Generate embedding
+                    # Generate embedding (now always returns a list)
                     embedding = self._embed_text(chunk['text'])
-                    
+
                     # Create document for Couchbase
                     doc_id = f"{doc_hash}_{i}"
                     document = {
                         'text': chunk['text'],
-                        'vector': embedding.tolist(),
+                        'vector': embedding,  # store list directly
                         'metadata': {
                             **chunk['metadata'],
                             'file_path': str(file_path),
@@ -331,18 +382,18 @@ class CompleteCapellaRAG:
                             'timestamp': time.time()
                         }
                     }
-                    
+
                     # Store in Couchbase
                     self.collection.upsert(doc_id, document)
                     successful_chunks += 1
-                    
+
                     if (i + 1) % 10 == 0:
                         logger.info(f"Processed {i + 1}/{len(chunks)} chunks from {file_path.name}")
-                        
+
                 except Exception as e:
                     logger.error(f"Error processing chunk {i} from {file_path.name}: {str(e)}")
                     continue
-            
+
             if successful_chunks > 0:
                 self.processed_docs.add(doc_hash)
                 logger.info(f"Successfully processed {successful_chunks}/{len(chunks)} chunks from {file_path.name}")
@@ -350,7 +401,7 @@ class CompleteCapellaRAG:
             else:
                 logger.error(f"Failed to process any chunks from {file_path.name}")
                 return False
-                
+
         except Exception as e:
             logger.error(f"Error uploading document {file_path}: {str(e)}")
             logger.error(traceback.format_exc())
@@ -381,7 +432,8 @@ class CompleteCapellaRAG:
         
         # Embed the query
         query_embedding = self._embed_text(query)
-        
+        logger.info(f"Embedding for query: '{query_embedding}'")
+
         try:
             # Create vector search query
             try:
@@ -391,7 +443,7 @@ class CompleteCapellaRAG:
                 # Create vector search query
                 vector_query = VectorQuery(
                     field_name="vector",
-                    vector=query_embedding.tolist(),
+                    vector=query_embedding,
                     num_candidates=top_k * 3  # Request more candidates for filtering
                 )
                 
@@ -406,7 +458,7 @@ class CompleteCapellaRAG:
                 # Try with older versions
                 vector_query = search.vector_query(
                     field_name="vector",
-                    vector=query_embedding.tolist(),
+                    vector=query_embedding,
                     num_candidates=top_k * 3
                 )
                 
@@ -478,12 +530,12 @@ class CompleteCapellaRAG:
             logger.warning("No relevant documents found")
             return "I couldn't find any relevant information in the document store to answer your question."
         
-        # Generate response using OpenAI GPT-4o
+        # Generate response using chosen LLM
         return self._generate_response(retrieved_docs, query, use_fallback)
     
     def _generate_response(self, context_docs: pd.DataFrame, query: str, use_fallback: bool = True) -> str:
-        """Generate response using OpenAI GPT-4o."""
-        logger.info(f"Generating response with OpenAI GPT-4o model")
+        """Generate response using Amazon Bedrock Claude model."""
+        logger.info("Generating response with Bedrock Claude")
 
         # Build context from retrieved documents
         context_chunks = []
@@ -493,39 +545,57 @@ class CompleteCapellaRAG:
             context_chunks.append(f"Document {i+1} from {source}:\n{doc_text}")
 
         context = "\n\n---\n\n".join(context_chunks)
-        print("context:     ", context)
 
-        # Create prompt for OpenAI GPT-4o
-        prompt = f"""You are an expert assistant that provides accurate answers based on provided documentation.\n\nQuestion: {query}\n\nProvided Information:\n{context}\n\nBased on the provided information, provide a comprehensive and well-reasoned answer. Only use the provided information, do not add external knowledge"""
+        # Create prompt for Claude
+        prompt = (
+            f"You are an expert assistant that provides accurate answers based on provided documentation.\n\n"
+            f"Question: {query}\n\n"
+            f"Provided Information:\n{context}\n\n"
+            f"Based on the provided information, provide a comprehensive and well-reasoned answer. "
+            f"Only use the provided information, do not add external knowledge."
+        )
 
         try:
-            OPENAI_API_KEY = os.getenv('OPENAI_API_KEY')
-            if not OPENAI_API_KEY:
-                raise ValueError("OPENAI_API_KEY is required.")
+            # Get generation model from env
+            model_id = os.getenv("RAG_GENERATION_MODEL", "anthropic.claude-3-sonnet-20240229-v1:0")
 
-            logger.info("Calling OpenAI GPT-4o...")
-            client = OpenAI(api_key=OPENAI_API_KEY)
+            payload = {
+                "anthropic_version": "bedrock-2023-05-31",
+                "max_tokens": 1000,
+                "temperature": 0.1,
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": prompt
+                    }
+                ]
+            }
 
-            response = client.chat.completions.create(
-                model="gpt-4o",
-                messages=[
-                    {"role": "system", "content": "You are a helpful assistant that only uses the provided context to answer questions."},
-                    {"role": "user", "content": prompt}
-                ],
-                max_tokens=10000,
-                temperature=0.1,
-                top_p=0.95
+            response = self.bedrock.invoke_model(
+                modelId=model_id,
+                body=json.dumps(payload),
+                contentType="application/json",
+                accept="application/json",
             )
-            answer = response.choices[0].message.content.strip()
 
-            print("answer is: ",  answer)
+            response_body = json.loads(response["body"].read())
+            answer = response_body["content"][0]["text"].strip()
+
             return answer
+
         except Exception as e:
-            logger.error(f"Error generating response with OpenAI: {str(e)}")
+            logger.error(f"Error generating response: {str(e)}")
             logger.error(traceback.format_exc())
             sources_text = "\n".join([f"- {row['metadata'].get('source', 'Unknown')}" for _, row in context_docs.iterrows()])
-            return (f"I found relevant information but couldn't generate a complete response. "
-                    f"Here are the sources:\n{sources_text}")
+            return (
+                f"I found relevant information but couldn't generate a complete response. "
+                f"Here are the sources:\n{sources_text}"
+            )
+        
+    def test_embedding(self, text="hello world"):
+        emb = self._embed_text(text)
+        print("Embedding length:", len(emb))
+        return emb[:10]  # preview
 
 
 def main():
@@ -549,10 +619,22 @@ def main():
                        help="Number of documents to retrieve")
     
     # Model arguments
-    parser.add_argument("--embedding-model", "-e", default="all-MiniLM-L6-v2",
-                       help="SentenceTransformer model for embeddings")
-    parser.add_argument("--use-fallback", action="store_true",
-                       help="Use fallback model instead of DeepSeek R1")
+    parser.add_argument(
+        "--embedding-model", "-e",
+        type=str,
+        help="Embedding model ID to use (overrides env var RAG_EMBEDDING_MODEL)",
+    )
+    parser.add_argument(
+        "--generation-model", "-g",
+        type=str,
+        help="Generation model ID to use (overrides env var RAG_GENERATION_MODEL)",
+    )
+    parser.add_argument(
+        "--region", "-r",
+        type=str,
+        default=os.getenv("AWS_REGION"),
+        help="AWS region for Bedrock (overrides env var AWS_REGION)",
+    )
     
     # Couchbase arguments
     parser.add_argument("--capella-username", "-u", required=True,
@@ -587,7 +669,9 @@ def main():
             bucket_name=args.bucket,
             scope_name=args.scope,
             collection_name=args.collection,
-            embedding_model_name=args.embedding_model,
+            embedding_model=args.embedding_model,
+            generation_model=args.generation_model,
+            region=args.region,
             chunk_size=args.chunk_size,
             chunk_overlap=args.chunk_overlap
         )
@@ -672,8 +756,7 @@ def main():
                 print("Searching...")
                 answer = rag_system.answer_question(
                     args.query, 
-                    top_k=args.top_k, 
-                    use_fallback=args.use_fallback
+                    top_k=args.top_k 
                 )
                 
                 print("\n" + "=" * 80)
@@ -701,3 +784,21 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+# def generate_answer_with_claude(context: str, question: str) -> str:
+#     messages = [
+#         {"role": "user", "content": f"Context:\n{context}\n\nQuestion:\n{question}"}
+#     ]
+#     payload = {
+#         "anthropic_version": "bedrock-2023-05-31",
+#         "messages": messages,
+#         "max_tokens": 500
+#     }
+#     response = bedrock_runtime.invoke_model(
+#         modelId="anthropic.claude-3-sonnet-20240229-v1:0",
+#         body=json.dumps(payload),
+#         contentType="application/json"
+#     )
+#     output = json.loads(response["body"].read())
+#     return output["content"][0]["text"]

@@ -40,9 +40,10 @@ SERVER_PORT = os.getenv("SERVER_PORT", "5000")
 
 # RAG Configuration
 RAG_CONFIG = {
-    "use_fallback_by_default": os.getenv("RAG_USE_FALLBACK_BY_DEFAULT"),  
     "default_top_k": os.getenv("RAG_DEFAULT_TOP_K"),
-    "embedding_model": os.getenv("RAG_EMBEDDING_MODEL", "all-MiniLM-L6-v2")  # Default to a lightweight model  
+    "embedding_model": os.getenv("RAG_EMBEDDING_MODEL"), 
+    "generation_model": os.getenv("RAG_GENERATION_MODEL"), 
+    "region": os.getenv("AWS_DEFAULT_REGION")
 }
 
 # Global document store
@@ -169,7 +170,10 @@ def vectorize_pdf():
             "--bucket", CAPELLA_CONFIG["bucket"],
             "--scope", CAPELLA_CONFIG["scope"],
             "--collection", CAPELLA_CONFIG["collection"],
-            "--embedding-model", RAG_CONFIG["embedding_model"]
+            "--embedding-model", RAG_CONFIG["embedding_model"],
+            "--generation-model", RAG_CONFIG["generation_model"],
+            "--region", RAG_CONFIG["region"],
+            "--top-k", RAG_CONFIG["default_top_k"]
         ]
         
          # Redact sensitive values for logging
@@ -244,10 +248,9 @@ def ask_question():
         data = request.json
         question = data.get('question')
         top_k = data.get('top_k', RAG_CONFIG["default_top_k"])
-        use_fallback = data.get('use_fallback', RAG_CONFIG["use_fallback_by_default"])
         selected_docs = data.get('selected_documents', [])
         
-        app.logger.info(f"Received /ask_question request: question={question}, top_k={top_k}, use_fallback={use_fallback}, selected_docs={selected_docs}")
+        app.logger.info(f"Received /ask_question request: question={question}, top_k={top_k}, selected_docs={selected_docs}")
         
         if not question:
             app.logger.error("No question provided in request.")
@@ -284,11 +287,9 @@ def ask_question():
             "--bucket", CAPELLA_CONFIG["bucket"],
             "--scope", CAPELLA_CONFIG["scope"],
             "--collection", CAPELLA_CONFIG["collection"],
+            "--embedding-model", RAG_CONFIG["embedding_model"],
             "--show-sources"
         ]
-        
-        if use_fallback:
-            command.append("--use-fallback")
         
         # Redact sensitive values for logging
         sanitized_command = [
@@ -342,7 +343,6 @@ def ask_question():
             "answer": answer if answer else "No answer found",
             "sources": sources,
             "full_output": result.stdout,
-            "used_fallback": use_fallback,
             "top_k_used": top_k,
             "queried_documents": selected_doc_names,
             "document_count": len(selected_docs)
@@ -1077,9 +1077,10 @@ if __name__ == '__main__':
         print(f"RAG script found at {rag_script}")
     
     print(f"RAG Configuration:")
-    print(f"  - Use fallback by default: {RAG_CONFIG['use_fallback_by_default']}")
-    print(f"  - Default top-k: {RAG_CONFIG['default_top_k']}")
+    # print(f"  - Use fallback by default: {RAG_CONFIG['use_fallback_by_default']}")
     print(f"  - Embedding model: {RAG_CONFIG['embedding_model']}")
+    print(f"  - Generation model: {RAG_CONFIG['generation_model']}")
+    print(f"  - Default top-k: {RAG_CONFIG['default_top_k']}")
 
     app.run(debug=True, host='0.0.0.0', port=SERVER_PORT)
     
