@@ -4,10 +4,10 @@
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
-        <mxCell id="mwLuoohUjoGcG5xYBZK4-1" value="OpenAI" style="rounded=0;whiteSpace=wrap;html=1;" parent="1" vertex="1">
+        <mxCell id="mwLuoohUjoGcG5xYBZK4-1" value="AWS Bedrock" style="rounded=0;whiteSpace=wrap;html=1;" parent="1" vertex="1">
           <mxGeometry x="210" y="200" width="120" height="121.87" as="geometry" />
         </mxCell>
-        <mxCell id="mwLuoohUjoGcG5xYBZK4-2" value="Open AI SDK" style="shape=process;whiteSpace=wrap;html=1;backgroundOutline=1;" parent="1" vertex="1">
+        <mxCell id="mwLuoohUjoGcG5xYBZK4-2" value="AWS SDK" style="shape=process;whiteSpace=wrap;html=1;backgroundOutline=1;" parent="1" vertex="1">
           <mxGeometry x="25" y="200" width="80" height="120" as="geometry" />
         </mxCell>
         <mxCell id="mwLuoohUjoGcG5xYBZK4-3" value="Financial App&lt;br&gt;(Python)" style="rounded=0;whiteSpace=wrap;html=1;" parent="1" vertex="1">
@@ -58,13 +58,13 @@
         <mxCell id="mwLuoohUjoGcG5xYBZK4-21" value="PDF files in a directory&lt;br&gt;&amp;nbsp;on laptop" style="rounded=0;whiteSpace=wrap;html=1;" parent="1" vertex="1">
           <mxGeometry x="-770" y="80" width="105" height="80" as="geometry" />
         </mxCell>
-        <mxCell id="mwLuoohUjoGcG5xYBZK4-22" value="OpenAI" style="rounded=0;whiteSpace=wrap;html=1;" parent="1" vertex="1">
+        <mxCell id="mwLuoohUjoGcG5xYBZK4-22" value="AWS Bedrock" style="rounded=0;whiteSpace=wrap;html=1;" parent="1" vertex="1">
           <mxGeometry x="-640" y="440.87" width="120" height="60" as="geometry" />
         </mxCell>
         <mxCell id="P3UxcATKmoNwhJ7H1iTP-19" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.25;exitY=0;exitDx=0;exitDy=0;entryX=0.25;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="mwLuoohUjoGcG5xYBZK4-23" target="mwLuoohUjoGcG5xYBZK4-26">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="mwLuoohUjoGcG5xYBZK4-23" value="OpenAI SDK" style="shape=process;whiteSpace=wrap;html=1;backgroundOutline=1;" parent="1" vertex="1">
+        <mxCell id="mwLuoohUjoGcG5xYBZK4-23" value="AWS SDK" style="shape=process;whiteSpace=wrap;html=1;backgroundOutline=1;" parent="1" vertex="1">
           <mxGeometry x="-640" y="359" width="120" height="60" as="geometry" />
         </mxCell>
         <mxCell id="mwLuoohUjoGcG5xYBZK4-25" value="" style="endArrow=classic;html=1;rounded=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" parent="1" target="mwLuoohUjoGcG5xYBZK4-26" edge="1" source="mwLuoohUjoGcG5xYBZK4-21">

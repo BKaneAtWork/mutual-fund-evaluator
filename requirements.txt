@@ -7,6 +7,5 @@ numpy
 pandas
 torch
 transformers
-sentence-transformers
-openai
+boto3
 couchbase
