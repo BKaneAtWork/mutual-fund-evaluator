@@ -34,7 +34,7 @@ ai-east-strat/
 
 - **Python**: 3.8 or higher
 - **Couchbase Server**: 7.6+ with Vector Search enabled
-- **OpenAI API**: Valid AWS keys required with access to chosen Bedrock models
+- **AWS Keys for Bedrock**: Valid AWS keys required with access to chosen Bedrock models
 - **Operating System**: Windows, macOS, or Linux
 
 ## Installation
