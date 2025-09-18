@@ -34,7 +34,7 @@ ai-east-strat/
 
 - **Python**: 3.8 or higher
 - **Couchbase Server**: 7.6+ with Vector Search enabled
-- **OpenAI API**: Valid API key required
+- **OpenAI API**: Valid AWS keys required with access to chosen Bedrock models
 - **Operating System**: Windows, macOS, or Linux
 
 ## Installation
@@ -60,16 +60,21 @@ pip install -r requirements.txt
 Create a `.env` file in the project root:
 
 ```bash
-# OpenAI Configuration
-OPENAI_API_KEY=your_openai_api_key_here
+# Bedrock Configuration
+# AWS credentials
+AWS_ACCESS_KEY_ID=your_aws_access_key_here
+AWS_SECRET_ACCESS_KEY=your_aws_secret_key_here
+
+# AWS region (Bedrock is only available in certain regions)
+AWS_DEFAULT_REGION=us-east-1
+
+# Bedrock models
+RAG_EMBEDDING_MODEL=amazon.titan-embed-text-v2:0
+RAG_GENERATION_MODEL=anthropic.claude-3-haiku-20240307-v1:0
 
 # RAG Configuration
-# Use smaller model by default to avoid memory issues
-RAG_USE_FALLBACK_BY_DEFAULT=True  
 # Default number of top results to return
 RAG_DEFAULT_TOP_K=5  
-# Lightweight embedding model
-RAG_EMBEDDING_MODEL=all-MiniLM-L6-v2
 
 # Couchbase Capella Configuration
 COUCHBASE_CONNECTION_STRING=couchbases://your-cluster-url
@@ -80,7 +85,6 @@ COUCHBASE_SCOPE=your_scope_name
 COUCHBASE_COLLECTION=your_collection_name
 
 # Python app configuration
-# Defaults to 5000
 SERVER_PORT=your_local_free_port 
 ```
 
@@ -107,14 +111,14 @@ python capella-mpt-rag.py --help
 
 ### Couchbase Setup
 Ensure your Couchbase cluster has:
-- Vector Search service enabled
-- Search indexes configured for your bucket
+- Search service enabled
+- Vector search index configured
 - Appropriate user permissions for read/write operations
 
-### OpenAI Models
-The application uses OpenAI's embedding models. 
-- Defaul model is `all-MiniLM-L6-v2` 
-- Custom model selection available via configuration
+### Bedrock Models
+The application uses Berock embedding and generation models. Models are defined in `.env` file but the tested models are: 
+- Embedding model is `all-MiniLM-L6-v2` 
+- Generation model is `anthropic.claude-3-haiku-20240307-v1:0`
 
 ## API Endpoints
 
@@ -128,17 +132,82 @@ The application uses OpenAI's embedding models.
 
 ### Common Issues
 
-**Connection Error**: Verify your Couchbase connection string and credentials
-<!-- ```bash
-# Test connection
-python -c "from couchbase.cluster import Cluster; print('Testing connection...')"
-``` -->
+**Couchbase Error**: Verify your Couchbase connection string and credentials
+```bash
+# Test Couchbase connection
+python - <<'EOF'
+import os
+from datetime import timedelta
+from couchbase.cluster import Cluster
+from couchbase.auth import PasswordAuthenticator
+from couchbase.options import ClusterOptions
+from dotenv import load_dotenv
 
-**OpenAI API Error**: Check your API key and usage limits
-<!-- ```bash
-# Verify API key
-python -c "import openai; print('API key configured')"
-``` -->
+# Load environment variables from .env file
+load_dotenv(dotenv_path=".env")
+
+conn_str = os.getenv("COUCHBASE_CONNECTION_STRING")
+username = os.getenv("COUCHBASE_USERNAME")
+password = os.getenv("COUCHBASE_PASSWORD")
+bucket = os.getenv("COUCHBASE_BUCKET")
+scope = os.getenv("COUCHBASE_SCOPE")
+collection = os.getenv("COUCHBASE_COLLECTION")
+
+try:
+    cluster = Cluster(conn_str, ClusterOptions(PasswordAuthenticator(username, password)))
+    cluster.wait_until_ready(timedelta(seconds=10))
+    bucket = cluster.bucket(bucket)
+    collection = bucket.scope(scope).collection(collection)
+
+    # Run a simple key-value upsert + get
+    collection.upsert("connection_test_doc", {"msg": "Hello Couchbase!"})
+    result = collection.get("connection_test_doc")
+    print("✅ Couchbase connection successful. Sample doc:", result.content_as[dict])
+
+    # Cleanup
+    collection.remove("connection_test_doc")
+    print("🧹 Test document removed.")
+except Exception as e:
+    print("❌ Couchbase connection failed:", e)
+EOF
+```
+If this fails:
+- Verify that your Capella IP Allowlist includes your machine’s IP.
+- Ensure your username has data_reader / data_writer roles on the bucket.
+
+**AWS Error**: Check that your environment variables are set and that Bedrock is accessible: 
+```bash
+# show AWS identity
+aws sts get-caller-identity
+```
+This should return your AWS account/role. If not, recheck AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, and AWS_DEFAULT_REGION.
+
+```bash
+python - <<'EOF'
+import boto3, json
+
+client = boto3.client("bedrock-runtime", region_name="us-east-1")
+
+text = "Hello, testing Bedrock embeddings"
+response = client.invoke_model(
+    modelId="amazon.titan-embed-text-v2:0",
+    body=json.dumps({"inputText": text})
+)
+
+# Parse JSON body from the StreamingBody
+result = json.loads(response["body"].read())
+
+embedding = result.get("embedding")
+print("✅ Bedrock call succeeded")
+print(f"- Type: {type(embedding)}")
+print(f"- Length: {len(embedding)}")
+print(f"- First 5 values: {embedding[:5]}")
+EOF
+```
+
+If you see an error:
+- Make sure the IAM role/user has the bedrock:InvokeModel permission.
+- Check that your region supports the chosen model.
 
 **Memory Issues**: For large documents, consider processing in batches or increasing system memory
 
@@ -170,4 +239,4 @@ For questions or issues:
 
 ---
 
-**Note**: This project requires valid API keys and proper Couchbase configuration. Ensure all prerequisites are met before installation.
+**Note**: This project requires valid AWS keys and proper Couchbase configuration. Ensure all prerequisites are met before installation.
