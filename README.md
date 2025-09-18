@@ -173,7 +173,7 @@ EOF
 ```
 If this fails:
 - Verify that your Capella IP Allowlist includes your machine’s IP.
-- Ensure your username has data_reader / data_writer roles on the bucket.
+- Ensure your Couchbase username has data_reader / data_writer roles on the bucket.
 
 **AWS Error**: Check that your environment variables are set and that Bedrock is accessible: 
 ```bash
@@ -181,6 +181,8 @@ If this fails:
 aws sts get-caller-identity
 ```
 This should return your AWS account/role. If not, recheck AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, and AWS_DEFAULT_REGION.
+
+Check that you have access to Bedrock and at least the embedding model: 
 
 ```bash
 python - <<'EOF'
