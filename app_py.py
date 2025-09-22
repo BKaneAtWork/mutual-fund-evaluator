@@ -8,11 +8,19 @@ from typing import Dict, List, Optional, Tuple
 from flask import Flask, request, render_template, jsonify, send_from_directory
 from werkzeug.utils import secure_filename
 from dotenv import load_dotenv
+# to run /test_setup
+import json
+from datetime import timedelta
+import boto3
+from botocore.exceptions import BotoCoreError, ClientError
+from couchbase.cluster import Cluster
+from couchbase.auth import PasswordAuthenticator
+from couchbase.options import ClusterOptions
 
 # Load environment variables from .env file
 load_dotenv()
-
-#comment to test changes
+# Determine if we should force regenerate the index.html template, which is true by default for development
+FORCE_REGENERATE_INDEX = os.getenv("FORCE_REGENERATE_INDEX", "1") == "1"
 
 # Create the Flask app with explicit template folder
 app = Flask(__name__, template_folder='templates')
@@ -70,6 +78,15 @@ def validate_capella_config() -> bool:
     required_fields = ["connection_string", "username", "password", "bucket", "scope", "collection"]
     return all(CAPELLA_CONFIG.get(field) for field in required_fields)
 
+def _sanitize_command(cmd: list[str]) -> list[str]:
+    out, prev = [], None
+    for part in cmd:
+        if prev in ("--capella-password",):
+            out.append("[REDACTED]")
+        else:
+            out.append(part)
+        prev = part
+    return out
 
 @app.route('/')
 def index():
@@ -173,20 +190,13 @@ def vectorize_pdf():
             "--collection", CAPELLA_CONFIG["collection"],
             "--embedding-model", RAG_CONFIG["embedding_model"],
             "--generation-model", RAG_CONFIG["generation_model"],
-            "--region", RAG_CONFIG["region"],
-            "--top-k", RAG_CONFIG["default_top_k"]
+            "--region", RAG_CONFIG["region"]
         ]
         
          # Redact sensitive values for logging
-        sanitized_command = [
-            '[REDACTED]' if (
-                command[i - 1] in ["--capella-password"]
-            ) else part
-            for i, part in enumerate(command)
-        ]
+        sanitized_command = _sanitize_command(command)
 
         app.logger.info(f"Executing command: {' '.join(sanitized_command)}")
-
         
         # Execute the command
         result = subprocess.run(
@@ -247,6 +257,14 @@ def ask_question():
     """Process a question using the RAG system."""
     try:
         data = request.json
+
+        # read/normalize top_k 
+        raw_top_k = data.get('top_k', None)
+        try:
+            top_k_value = int(raw_top_k if raw_top_k is not None else (RAG_CONFIG.get("default_top_k") or 5))
+        except Exception:
+            top_k_value = 5
+
         question = data.get('question')
         top_k = data.get('top_k', RAG_CONFIG["default_top_k"])
         selected_docs = data.get('selected_documents', [])
@@ -261,15 +279,6 @@ def ask_question():
             app.logger.error("Capella configuration is incomplete.")
             return jsonify({"error": "Capella configuration is incomplete"}), 500
         
-        # If no documents selected, use all vectorized documents
-        # if not selected_docs:
-        #     selected_docs = [doc_id for doc_id, doc_info in uploaded_documents.items() 
-        #                     if doc_info.get('vectorized', False)]
-        
-        # if not selected_docs:
-        #     app.logger.error("No vectorized documents available for querying.")
-        #     return jsonify({"error": "No vectorized documents available for querying"}), 400
-      
         if not selected_docs:
             app.logger.info("No local docs selected, querying Capella collection directly.")
             # Don’t block — just query Capella
@@ -285,7 +294,7 @@ def ask_question():
             rag_script,
             "--mode", "query",
             "--query", question,
-            "--top-k", str(top_k),
+            "--top-k", str(top_k_value),
             "--capella-username", CAPELLA_CONFIG["username"],
             "--capella-password", CAPELLA_CONFIG["password"],
             "--connection-string", CAPELLA_CONFIG["connection_string"],
@@ -293,16 +302,12 @@ def ask_question():
             "--scope", CAPELLA_CONFIG["scope"],
             "--collection", CAPELLA_CONFIG["collection"],
             "--embedding-model", RAG_CONFIG["embedding_model"],
+            "--region", RAG_CONFIG["region"],
             "--show-sources"
         ]
         
         # Redact sensitive values for logging
-        sanitized_command = [
-            '[REDACTED]' if (
-                command[i - 1] in ["--capella-password"]
-            ) else part
-            for i, part in enumerate(command)
-        ]
+        sanitized_command = _sanitize_command(command)
 
         app.logger.info(f"Executing RAG query command: {' '.join(sanitized_command)}")
         
@@ -505,553 +510,674 @@ def update_config():
         return jsonify({"error": f"Failed to update configuration: {str(e)}"}), 500
 
 
-@app.route('/test_setup', methods=['GET'])
+@app.get("/test_setup")
 def test_setup():
-    """Test the application setup and dependencies."""
-    rag_script = get_script_path()
-    
-    # Test basic script execution
-    script_test_result = "unknown"
+    out = {"bedrock": {}, "couchbase": {}}
+
+    def _mask(v: str, keep=4):
+        if not v or not isinstance(v, str) or len(v) <= keep + 3:
+            return v
+        return v[:3] + "…" + v[-keep:]
+
+
+    # ---- Bedrock tests ----
+    region = (RAG_CONFIG.get("region")
+              or os.getenv("AWS_REGION")
+              or os.getenv("AWS_DEFAULT_REGION")
+              or "us-east-1")
+    bedrock = None
     try:
-        test_result = subprocess.run(
-            [PYTHON_EXECUTABLE, rag_script, "--help"],
-            capture_output=True,
-            text=True,
-            timeout=10
-        )
-        script_test_result = f"Help command returned code {test_result.returncode}"
-    except FileNotFoundError:
-        script_test_result = "RAG script not found"
-    except subprocess.TimeoutExpired:
-        script_test_result = "Help command timed out"
+        bedrock = boto3.client("bedrock-runtime", region_name=region)
     except Exception as e:
-        script_test_result = f"Error: {str(e)}"
-    
-    return jsonify({
-        "script_path": rag_script,
-        "script_exists": os.path.exists(rag_script),
-        "python_executable": PYTHON_EXECUTABLE,
-        "upload_folder": app.config['UPLOAD_FOLDER'],
-        "upload_folder_exists": os.path.exists(app.config['UPLOAD_FOLDER']),
-        "script_test": script_test_result,
-        "rag_config": RAG_CONFIG,
-        "capella_config_valid": validate_capella_config(),
-        "capella_config": {
-            "connection_string": CAPELLA_CONFIG["connection_string"],
-            "username": CAPELLA_CONFIG["username"],
-            "bucket": CAPELLA_CONFIG["bucket"],
-            "collection": CAPELLA_CONFIG["collection"],
-            "scope": CAPELLA_CONFIG["scope"]
+        out["bedrock"] = {"ok": False, "region": region, "error": f"bedrock client: {repr(e)}"}
+
+    emb_id = RAG_CONFIG.get("embedding_model")
+    gen_id = RAG_CONFIG.get("generation_model")
+
+    emb_test = {}
+    if bedrock and emb_id:
+        try:
+            t0 = time.perf_counter()
+            resp = bedrock.invoke_model(
+                modelId=emb_id,
+                body=json.dumps({"inputText": "health check"})
+            )
+            body = json.loads(resp["body"].read())
+
+            # Titan embeddings: {"embedding":[...]}
+            if "embedding" in body:
+                vec = body["embedding"]
+            # Fallbacks for other providers:
+            elif "embeddings" in body:
+                # some providers return {"embeddings":[{"embedding":[...]}]}
+                emb0 = body["embeddings"][0]
+                vec = emb0["embedding"] if isinstance(emb0, dict) and "embedding" in emb0 else emb0
+            else:
+                vec = []
+
+            emb_test = {
+                "ok": True,
+                "dim": len(vec),
+                "latency_ms": round((time.perf_counter() - t0) * 1000),
+            }
+        except (ClientError, BotoCoreError, Exception) as e:
+            emb_test = {"ok": False, "error": repr(e)}
+
+    gen_test = {}
+    if bedrock and gen_id:
+        try:
+            t0 = time.perf_counter()
+            payload = None
+
+            if gen_id.startswith("anthropic."):
+                # Anthropic schema on Bedrock
+                payload = {
+                    "anthropic_version": "bedrock-2023-05-31",
+                    "max_tokens": 64,
+                    "messages": [
+                        {"role": "user", "content": [{"type": "text", "text": "Say 'pong' and nothing else."}]}
+                    ],
+                }
+                resp = bedrock.invoke_model(modelId=gen_id, body=json.dumps(payload))
+                body = json.loads(resp["body"].read())
+                # Bedrock Anthropic response
+                if "output" in body:
+                    text = body["output"][0]["content"][0]["text"]
+                else:
+                    text = body["content"][0]["text"]
+            elif gen_id.startswith("amazon.titan-text"):
+                # Titan text schema
+                payload = {
+                    "inputText": "Say 'pong' and nothing else.",
+                    "textGenerationConfig": {"maxTokenCount": 64, "temperature": 0.1, "topP": 0.9},
+                }
+                resp = bedrock.invoke_model(modelId=gen_id, body=json.dumps(payload))
+                body = json.loads(resp["body"].read())
+                text = body["results"][0]["outputText"]
+            else:
+                # Unknown provider -> skip politely
+                text = ""
+
+            gen_test = {
+                "ok": True if text is not None else False,
+                "sample": (text or "")[:120],
+                "latency_ms": round((time.perf_counter() - t0) * 1000),
+            }
+        except (ClientError, BotoCoreError, Exception) as e:
+            gen_test = {"ok": False, "error": repr(e)}
+
+    out["bedrock"] = {
+        "ok": bool(emb_test.get("ok") or gen_test.get("ok")),
+        "region": region,
+        "embedding_model": emb_id or "—",
+        "embedding_test": emb_test if emb_test else {"ok": False, "error": "no embedding model configured"},
+        "generation_model": gen_id or "—",
+        "generation_test": gen_test if gen_test else {"ok": False, "error": "no generation model configured"},
+    }
+
+    # ---- Couchbase/Capella test ----
+    try:
+        conn_str = CAPELLA_CONFIG["connection_string"]
+        username = CAPELLA_CONFIG["username"]
+        password = CAPELLA_CONFIG["password"]
+        bucket_name = CAPELLA_CONFIG["bucket"]
+        scope_name = CAPELLA_CONFIG["scope"]
+        coll_name = CAPELLA_CONFIG["collection"]
+
+        t0 = time.perf_counter()
+        cluster = Cluster(conn_str, ClusterOptions(PasswordAuthenticator(username, password)))
+        cluster.wait_until_ready(timeout=timedelta(seconds=10))
+        bucket = cluster.bucket(bucket_name)
+        coll = bucket.scope(scope_name).collection(coll_name)
+
+        doc_id = f"health_{uuid.uuid4().hex}"
+        coll.upsert(doc_id, {"ts": time.time(), "ok": True})
+        got = coll.get(doc_id)
+        coll.remove(doc_id)
+
+        out["couchbase"] = {
+            "ok": True,
+            "bucket": bucket_name,
+            "scope": scope_name,
+            "collection": coll_name,
+            "latency_ms": round((time.perf_counter() - t0) * 1000),
         }
-    })
+    except Exception as e:
+        out["couchbase"] = {
+            "ok": False,
+            "bucket": CAPELLA_CONFIG.get("bucket"),
+            "scope": CAPELLA_CONFIG.get("scope"),
+            "collection": CAPELLA_CONFIG.get("collection"),
+            "error": repr(e),
+        }
+
+    upload_folder = app.config.get("UPLOAD_FOLDER", "")
+    out["extra"] = {
+        "python_executable": sys.executable,
+        "script_path": os.path.abspath(os.path.join(os.path.dirname(__file__), "capella-mpt-rag.py")),
+        "script_exists": os.path.exists(os.path.join(os.path.dirname(__file__), "capella-mpt-rag.py")),
+        "upload_folder": upload_folder,
+        "upload_folder_exists": os.path.isdir(upload_folder),
+        "rag_config": {
+            "embedding_model": RAG_CONFIG.get("embedding_model"),
+            "generation_model": RAG_CONFIG.get("generation_model"),
+            "region": RAG_CONFIG.get("region"),
+            "default_top_k": RAG_CONFIG.get("default_top_k"),
+        },
+        "capella_config": {
+            # don’t return password
+            "connection_string": _mask(CAPELLA_CONFIG.get("connection_string", "")),
+            "bucket": CAPELLA_CONFIG.get("bucket"),
+            "scope": CAPELLA_CONFIG.get("scope"),
+            "collection": CAPELLA_CONFIG.get("collection"),
+            "username": CAPELLA_CONFIG.get("username"),
+        },
+    }
+
+    return jsonify(out)
 
 
-def create_index_html():
-    """Create the index.html template if it doesn't exist."""
-    template_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'templates')
-    template_file = os.path.join(template_dir, 'index.html')
-    
-    if not os.path.exists(template_file):
-        print(f"Creating template file at: {template_file}")
-        with open(template_file, 'w', encoding='utf-8') as f:
-            f.write("""<!DOCTYPE html>
+def create_index_html(force: bool | None = None) -> str:
+    """
+    Create templates/index.html if it doesn't exist, or overwrite when forced.
+    Respects FORCE_REGENERATE_INDEX=1 unless an explicit force is passed.
+    Returns the full path to the template file.
+    """
+    if force is None:
+        force = os.getenv("FORCE_REGENERATE_INDEX", "0") == "1"
+
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    template_dir = os.path.join(base_dir, "templates")
+    template_file = os.path.join(template_dir, "index.html")
+
+    # Ensure templates/ exists
+    os.makedirs(template_dir, exist_ok=True)
+
+    if not force and os.path.exists(template_file):
+        print(f"Template file already exists at: {template_file}")
+        return template_file
+
+    print(f"Writing template to: {template_file}")
+
+    html = r"""
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Document Chat AI</title>
-<style>
-    * {
-        margin: 0;
-        padding: 0;
-        box-sizing: border-box;
-    }
-
-    body {
-        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-        background: #f5f7fa;
-        height: 100vh;
-        overflow: hidden;
-    }
-
-    .header {
-        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-        color: white;
-        padding: 10px 20px;
-        text-align: center;
-        box-shadow: 0 2px 10px rgba(0,0,0,0.1);
-    }
-
-    .header h1 {
-        font-size: 1.6rem;
-        font-weight: 600;
-    }
-
-    .main-container {
-        display: grid;
-        grid-template-columns: 280px 1fr 260px;
-        gap: 10px;
-        padding: 10px;
-        height: calc(100vh - 60px);
-    }
-
-    .panel {
-        background: white;
-        border-radius: 8px;
-        box-shadow: 0 4px 6px rgba(0,0,0,0.05);
-        border: 1px solid #e1e8ed;
-        display: flex;
-        flex-direction: column;
-    }
-
-    .panel-header {
-        padding: 10px 15px;
-        border-bottom: 1px solid #e1e8ed;
-        font-weight: 600;
-        color: #1a202c;
-        background: #f8fafc;
-        border-radius: 8px 8px 0 0;
-        font-size: 0.9rem;
-    }
-
-    .panel-content {
-        flex: 1;
-        overflow-y: auto;
-        padding: 10px;
-    }
-
-    /* Upload Panel */
-    .upload-area {
-        border: 2px dashed #cbd5e0;
-        border-radius: 6px;
-        padding: 15px;
-        text-align: center;
-        margin-bottom: 10px;
-        transition: all 0.3s ease;
-        cursor: pointer;
-        font-size: 0.9rem;
-    }
-
-    .upload-area:hover {
-        border-color: #667eea;
-        background: #f7fafc;
-    }
-
-    .upload-area.dragover {
-        border-color: #667eea;
-        background: #ebf4ff;
-    }
-
-    .btn {
-        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-        color: white;
-        border: none;
-        padding: 8px 16px;
-        border-radius: 5px;
-        cursor: pointer;
-        font-weight: 500;
-        transition: all 0.3s ease;
-        font-size: 0.85rem;
-    }
-
-    .btn:hover {
-        transform: translateY(-1px);
-        box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
-    }
-
-    .btn:disabled {
-        opacity: 0.6;
-        cursor: not-allowed;
-        transform: none;
-    }
-
-    .btn-small {
-        padding: 4px 10px;
-        font-size: 0.8rem;
-    }
-
-    /* Documents Panel */
-    .document-item {
-        padding: 8px;
-        border: 1px solid #e1e8ed;
-        border-radius: 5px;
-        margin-bottom: 6px;
-        background: #f8fafc;
-        font-size: 0.85rem;
-    }
-
-    .document-name {
-        font-weight: 500;
-        color: #2d3748;
-        margin-bottom: 4px;
-    }
-
-    .document-status {
-        font-size: 0.8rem;
-        padding: 2px 6px;
-        border-radius: 10px;
-        display: inline-block;
-    }
-
-    .status-uploaded { background: #fed7d7; color: #c53030; }
-    .status-vectorizing { background: #feebc8; color: #dd6b20; }
-    .status-ready { background: #c6f6d5; color: #38a169; }
-    .status-error { background: #feb2b2; color: #e53e3e; }
-
-    /* Chat Panel */
-    .chat-area {
-        height: 180px;
-        overflow-y: auto;
-        border: 1px solid #e1e8ed;
-        border-radius: 5px;
-        padding: 8px;
-        margin-bottom: 10px;
-        background: #f8fafc;
-        font-size: 0.9rem;
-    }
-
-    .message {
-        margin-bottom: 10px;
-        padding: 8px;
-        border-radius: 6px;
-        font-size: 0.9rem;
-    }
-
-    .message.user {
-        background: #e2e8f0;
-        margin-left: 15px;
-    }
-
-    .message.assistant {
-        background: #ebf4ff;
-        margin-right: 15px;
-    }
-
-    .input-group {
-        display: flex;
-        gap: 6px;
-    }
-
-    .chat-input {
-        flex: 1;
-        padding: 8px;
-        border: 1px solid #e1e8ed;
-        border-radius: 5px;
-        font-size: 0.9rem;
-    }
-
-    .settings {
-        margin-bottom: 10px;
-    }
-
-    .setting-group {
-        margin-bottom: 8px;
-    }
-
-    .setting-label {
-        display: block;
-        margin-bottom: 4px;
-        font-weight: 500;
-        color: #4a5568;
-        font-size: 0.85rem;
-    }
-
-    .setting-input {
-        width: 100%;
-        padding: 6px;
-        border: 1px solid #e1e8ed;
-        border-radius: 4px;
-        font-size: 0.9rem;
-    }
-
-    .checkbox-group {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        font-size: 0.85rem;
-    }
-
-    /* Progress indicator */
-    .progress {
-        display: none;
-        text-align: center;
-        padding: 8px;
-        color: #667eea;
-        font-size: 0.9rem;
-    }
-
-    /* Responsive */
-    @media (max-width: 1024px) {
-        .main-container {
-            grid-template-columns: 1fr;
-            grid-template-rows: auto auto 1fr;
-            height: calc(100vh - 60px);
-        }
-        
-        .panel {
-            min-height: 150px;
-        }
-        
-        .chat-area {
-            height: 120px;
-        }
-    }
-</style>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>StratEast Advisors – Fund Evaluator</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    html, body { height: 100%; }
+    .mono { font-family: ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace; }
+    .prewrap { white-space: pre-wrap; word-break: break-word; }
+  </style>
 </head>
-<body>
-<div class="header">
-    <h1>Document Chat AI</h1>
-</div>
-
-<div class="main-container">
-    <!-- Upload Panel -->
-    <div class="panel">
-        <div class="panel-header">📄 Upload Documents</div>
-        <div class="panel-content">
-            <div class="upload-area" id="uploadArea">
-                <div>📁 Drop files here or click to upload</div>
-                <small>Supports PDF, DOCX, TXT files</small>
-                <input type="file" id="fileInput" accept=".pdf,.docx,.txt" multiple style="display: none;">
-            </div>
-            <div id="uploadedFiles"></div>
-            <div class="progress" id="uploadProgress">
-                <div>⏳ Processing...</div>
-            </div>
-        </div>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
+  <!-- Header -->
+  <header class="bg-[#e4002b] text-white">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
+    <div class="flex items-center gap-2">
+        <!-- White chip behind transparent SVG -->
+        <span class="inline-flex items-center justify-center w-40 h-10 bg-white rounded">
+            <img src="/static/CouchbaseLogo-2000.svg" alt="Couchbase" class="w-38 h-9">
+        </span>
+        <h1 class="text-lg font-semibold">StratEast Advisors – Fund Evaluator</h1>
     </div>
-
-    <!-- Chat Panel -->
-    <div class="panel">
-        <div class="panel-header">💬 Ask Questions</div>
-        <div class="panel-content">
-            <div class="chat-area" id="chatArea">
-                <div class="message assistant">
-                    <strong>Assistant:</strong> Hello! Upload some documents and I'll help you find information from them.
-                </div>
-            </div>
-            
-            <div class="settings">
-                <div class="setting-group">
-                    <label class="setting-label">Number of sources (Top-K):</label>
-                    <input type="number" class="setting-input" id="topK" value="3" min="1" max="10">
-                </div>
-                <div class="checkbox-group">
-                    <input type="checkbox" id="useFallback" checked>
-                    <label for="useFallback">Use lightweight model</label>
-                </div>
-            </div>
-
-            <div class="input-group">
-                <input type="text" class="chat-input" id="questionInput" placeholder="Ask a question about your documents...">
-                <button class="btn" id="askButton">Ask</button>
-            </div>
-        </div>
+      <div class="flex items-center gap-3">
+        <button id="refreshDocs" class="text-sm underline/40">Refresh docs</button>
+      </div>
     </div>
+  </header>
 
-    <!-- Documents Panel -->
-    <div class="panel">
-        <div class="panel-header">📚 My Documents</div>
-        <div class="panel-content" id="documentsPanel">
-            <div style="text-align: center; color: #a0aec0; padding: 15px; font-size: 0.9rem;">
-                No documents uploaded yet
-            </div>
+  <!-- Main -->
+  <main class="flex-1 overflow-hidden">
+    <div class="max-w-6xl mx-auto px-4 py-6 grid grid-cols-1 md:grid-cols-3 gap-6 h-full">
+      <!-- Left column: Upload + Test Setup -->
+      <div class="md:col-span-1 flex flex-col gap-6 min-h-0">
+        <!-- Upload -->
+        <section class="bg-white rounded-xl shadow border border-slate-200 p-4 flex flex-col min-h-0">
+          <h2 class="text-sm font-semibold text-slate-700 mb-3">Upload documents</h2>
+          <div id="dropZone"
+               class="border-2 border-dashed border-slate-300 rounded-lg p-6 text-center cursor-pointer hover:border-indigo-400 transition">
+            <p class="text-sm">Drop PDF/DOCX/TXT here or click to select</p>
+            <input id="fileInput" type="file" class="hidden" multiple accept=".pdf,.docx,.txt" />
+          </div>
+
+          <!-- Progress list -->
+          <div id="uploadProgressList" class="mt-3 space-y-3 overflow-auto max-h-56"></div>
+
+          <!-- Upload log -->
+          <div id="uploadLog" class="mt-3 space-y-2 text-sm overflow-auto max-h-40"></div>
+        </section>
+
+        <!-- Test Setup -->
+        <section class="bg-white rounded-xl shadow border border-slate-200 p-4 flex flex-col min-h-0">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold text-slate-700">Test setup</h2>
+            <button id="runTestSetup" class="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-sm">Run test</button>
+          </div>
+          <div id="testStatus" class="text-sm">
+            <div class="text-slate-600">Checks Bedrock models and Couchbase connectivity.</div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Chat / Ask Questions -->
+      <section class="md:col-span-2 bg-white rounded-xl shadow border border-slate-200 p-4 flex flex-col overflow-hidden min-h-0">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-semibold text-slate-700">Ask questions</h2>
+          <div class="flex items-center gap-3 text-sm">
+            <label class="flex items-center gap-2">
+              <span class="text-slate-600">Top-K</span>
+              <input id="topK" type="number" min="1" max="10" value="5" class="w-20 border rounded px-2 py-1" />
+            </label>
+            <button id="clearBtn" class="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50">Clear</button>
+          </div>
         </div>
+
+        <!-- Scrollable chat area -->
+        <div id="chat" class="flex-1 border border-slate-200 rounded-lg p-3 space-y-3 overflow-auto bg-slate-50">
+          <div class="text-sm text-slate-600">👋 Upload prospectus documents and ask questions related to those investments or ask for comparisons with your own portfolio's performance.</div>
+        </div>
+
+        <div class="grid grid-cols-5 gap-2 mt-3 shrink-0">
+          <input id="question" class="col-span-4 border rounded-lg px-3 py-2 text-sm"
+                 placeholder="e.g., What are the mid-cap fund average returns over 5 years?" />
+          <button id="askBtn"
+                  class="col-span-1 bg-[#e4002b] hover:bg-[#c70026] text-white rounded-lg px-3 py-2 text-sm disabled:opacity-50">
+            Ask
+          </button>
+        </div>
+      </section>
+
+      <!-- Docs -->
+      <section class="md:col-span-3 bg-white rounded-xl shadow border border-slate-200 p-4 flex flex-col min-h-0">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-slate-700">Documents</h2>
+          <span id="docSummary" class="text-xs text-slate-500"></span>
+        </div>
+        <div id="docs" class="mt-3 grid md:grid-cols-3 gap-3 overflow-auto"></div>
+      </section>
     </div>
-</div>
+  </main>
 
-<script>
-    // Global variables
-    let uploadedDocuments = [];
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-4 left-1/2 -translate-x-1/2 hidden px-4 py-2 rounded-lg text-sm"></div>
 
-    // DOM elements
-    const uploadArea = document.getElementById('uploadArea');
+  <script>
+    // ---- Global error trap (surface any JS crash) ----
+    window.addEventListener('error', (e) => {
+      console.error('GLOBAL JS ERROR:', e.error || e.message || e);
+    });
+
+    console.log('UI script loaded');
+
+    // ---- Elements ----
     const fileInput = document.getElementById('fileInput');
-    const uploadProgress = document.getElementById('uploadProgress');
-    const uploadedFiles = document.getElementById('uploadedFiles');
-    const chatArea = document.getElementById('chatArea');
-    const questionInput = document.getElementById('questionInput');
-    const askButton = document.getElementById('askButton');
-    const documentsPanel = document.getElementById('documentsPanel');
-    const topKInput = document.getElementById('topK');
-    const useFallbackInput = document.getElementById('useFallback');
+    const dropZone = document.getElementById('dropZone');
+    const uploadLog = document.getElementById('uploadLog');
+    const uploadProgressList = document.getElementById('uploadProgressList');
+    const docsEl = document.getElementById('docs');
+    const docSummaryEl = document.getElementById('docSummary');
+    const questionEl = document.getElementById('question');
+    const askBtn = document.getElementById('askBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const chatEl = document.getElementById('chat');
+    const topKEl = document.getElementById('topK');
+    const runTestSetupBtn = document.getElementById('runTestSetup');
+    const toast = document.getElementById('toast');
 
-    // Upload area events
-    uploadArea.addEventListener('click', () => fileInput.click());
-    uploadArea.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        uploadArea.classList.add('dragover');
-    });
-    uploadArea.addEventListener('dragleave', () => {
-        uploadArea.classList.remove('dragover');
-    });
-    uploadArea.addEventListener('drop', (e) => {
-        e.preventDefault();
-        uploadArea.classList.remove('dragover');
-        handleFiles(e.dataTransfer.files);
-    });
+    console.log('refreshDocs present?', !!document.getElementById('refreshDocs'));
 
-    fileInput.addEventListener('change', (e) => {
-        handleFiles(e.target.files);
-    });
+    // ---- State ----
+    let docs = [];
 
-    // Handle file uploads
-    async function handleFiles(files) {
-        for (let file of files) {
-            await uploadFile(file);
-        }
-        updateDocumentsPanel();
+    // ---- UI helpers ----
+    function showToast(msg, ok=true) {
+      toast.textContent = msg;
+      toast.className = `fixed bottom-4 left-1/2 -translate-x-1/2 px-4 py-2 rounded-lg text-sm ${ok ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'}`;
+      toast.classList.remove('hidden');
+      setTimeout(() => toast.classList.add('hidden'), 2200);
     }
 
-    async function uploadFile(file) {
-        const formData = new FormData();
-        formData.append('file', file);
+    function logUpload(msg, ok=true) {
+      const div = document.createElement('div');
+      div.className = ok ? 'text-emerald-700' : 'text-rose-700';
+      div.textContent = msg;
+      uploadLog.prepend(div);
+    }
 
-        try {
-            showProgress(true);
-            const response = await fetch('/upload_pdf', {
-                method: 'POST',
-                body: formData
+    function renderDocs() {
+      docSummaryEl.textContent = `${docs.length} uploaded • ${docs.filter(d=>d.vectorized).length} ready`;
+      docsEl.innerHTML = docs.map(d => `
+        <div class="border rounded-lg p-3 text-sm">
+          <div class="font-medium mb-1 truncate" title="${d.original_name}">${d.original_name}</div>
+          <div class="text-xs mb-2">
+            <span class="px-2 py-0.5 rounded ${d.status==='ready'?'bg-emerald-100 text-emerald-700':
+              d.status==='vectorizing'?'bg-amber-100 text-amber-700':
+              d.status==='error'?'bg-rose-100 text-rose-700':'bg-slate-100 text-slate-700'}">${d.status}</span>
+          </div>
+          ${d.vectorized ? '' : `<button data-id="${d.id}" class="vectorize text-indigo-600 underline">Vectorize</button>`}
+        </div>
+      `).join('');
+      [...document.querySelectorAll('.vectorize')].forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const id = btn.getAttribute('data-id');
+          btn.textContent = 'Vectorizing…';
+          btn.disabled = true;
+          try {
+            const res = await fetch('/vectorize', {
+              method: 'POST',
+              headers: {'Content-Type':'application/json'},
+              body: JSON.stringify({ document_id: id })
             });
-
-            const result = await response.json();
-            if (response.ok) {
-                uploadedDocuments.push(result.document);
-                addChatMessage('system', `✅ Uploaded: ${file.name}`);
+            const out = await res.json();
+            if (res.ok) {
+              showToast(`Vectorized: ${out.document?.original_name || id}`);
+              await loadDocs();
             } else {
-                addChatMessage('system', `❌ Upload failed: ${result.error}`);
+              showToast(out.error || 'Vectorize failed', false);
             }
-        } catch (error) {
-            addChatMessage('system', `❌ Upload error: ${error.message}`);
-        } finally {
-            showProgress(false);
-        }
+          } catch (e) {
+            showToast(e.message, false);
+          }
+        });
+      });
     }
 
-    // Vectorize document
-    async function vectorizeDocument(docId) {
-        try {
-            const response = await fetch('/vectorize', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ document_id: docId })
-            });
+    async function loadDocs(showToastFlag = false) {
+      try {
+        const res = await fetch('/documents', { cache: 'no-store' });
+        const out = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(out.error || `HTTP ${res.status}`);
 
-            const result = await response.json();
-            if (response.ok) {
-                // Update document status
-                const doc = uploadedDocuments.find(d => d.id === docId);
-                if (doc) {
-                    doc.status = 'ready';
-                    doc.vectorized = true;
-                }
-                updateDocumentsPanel();
-                addChatMessage('system', `✅ Vectorized: ${result.document.original_name}`);
-            } else {
-                addChatMessage('system', `❌ Vectorization failed: ${result.error}`);
-            }
-        } catch (error) {
-            addChatMessage('system', `❌ Vectorization error: ${error.message}`);
-        }
+        docs = out.documents || [];
+        renderDocs();
+        if (showToastFlag) showToast(`Loaded ${docs.length} document(s)`);
+      } catch (e) {
+        console.error('Refresh docs error:', e);
+        showToast(`Refresh failed: ${e.message || e}`, false);
+      }
     }
 
-    // Ask question
-    async function askQuestion() {
-        const question = questionInput.value.trim();
-        if (!question) return;
-
-        const vectorizedDocs = uploadedDocuments.filter(d => d.vectorized);
-        if (vectorizedDocs.length === 0) {
-            addChatMessage('system', '⚠️ Previously uploaded docs are being used');
-           // return;
-        }
-
-        addChatMessage('user', question);
-        questionInput.value = '';
-        askButton.disabled = true;
-
-        try {
-            const response = await fetch('/ask_question', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    question: question,
-                    top_k: parseInt(topKInput.value),
-                    use_fallback: useFallbackInput.checked,
-                    selected_documents: vectorizedDocs.map(d => d.id)
-                })
-            });
-
-            const result = await response.json();
-            if (response.ok) {
-                addChatMessage('assistant', result.answer);
-                if (result.sources && result.sources.length > 0) {
-                    addChatMessage('system', `📖 Sources: ${result.queried_documents.join(', ')}`);
-                }
-            } else {
-                addChatMessage('system', `❌ Error: ${result.error}`);
-            }
-        } catch (error) {
-            addChatMessage('system', `❌ Question error: ${error.message}`);
-        } finally {
-            askButton.disabled = false;
-        }
+    function addChat(role, text) {
+      const b = document.createElement('div');
+      b.className = `rounded-lg px-3 py-2 text-sm max-w-[90%] ${role==='user'?'bg-indigo-50 self-end':'bg-slate-100'}`;
+      b.innerHTML = (role==='user' ? '<b>You:</b> ' : '<b>Assistant:</b> ') + text;
+      chatEl.appendChild(b);
+      chatEl.scrollTop = chatEl.scrollHeight;
     }
 
-    // UI helper functions
-    function addChatMessage(type, message) {
-        const messageDiv = document.createElement('div');
-        messageDiv.className = `message ${type}`;
-        
-        if (type === 'user') {
-            messageDiv.innerHTML = `<strong>You:</strong> ${message}`;
-        } else if (type === 'assistant') {
-            messageDiv.innerHTML = `<strong>Assistant:</strong> ${message}`;
+    async function ask() {
+      const q = questionEl.value.trim();
+      if (!q) return;
+      addChat('user', q);
+      questionEl.value = '';
+      askBtn.disabled = true;
+
+      try {
+        const res = await fetch('/ask_question', {
+          method: 'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({
+            question: q,
+            top_k: parseInt(topKEl.value, 10) || 5,
+            selected_documents: docs.filter(d=>d.vectorized).map(d=>d.id)
+          })
+        });
+        const out = await res.json();
+        if (res.ok) {
+          addChat('assistant', out.answer || 'No answer');
+          if (out.sources && out.sources.length) {
+            const s = document.createElement('div');
+            s.className = 'text-xs text-slate-600';
+            s.textContent = `Sources: ${out.queried_documents?.join(', ') || '—'}`;
+            chatEl.appendChild(s);
+            chatEl.scrollTop = chatEl.scrollHeight;
+          }
         } else {
-            messageDiv.innerHTML = message;
+          addChat('assistant', `Error: ${out.error || 'query failed'}`);
         }
-        
-        chatArea.appendChild(messageDiv);
-        chatArea.scrollTop = chatArea.scrollHeight;
+      } catch (e) {
+        addChat('assistant', `Error: ${e.message}`);
+      } finally {
+        askBtn.disabled = false;
+      }
     }
 
-    function showProgress(show) {
-        uploadProgress.style.display = show ? 'block' : 'none';
-    }
-
-    function updateDocumentsPanel() {
-        if (uploadedDocuments.length === 0) {
-            documentsPanel.innerHTML = '<div style="text-align: center; color: #a0aec0; padding: 15px; font-size: 0.9rem;">No documents uploaded yet</div>';
-            return;
-        }
-
-        documentsPanel.innerHTML = uploadedDocuments.map(doc => `
-            <div class="document-item">
-                <div class="document-name">${doc.original_name}</div>
-                <div class="document-status status-${doc.status}">${doc.status}</div>
-                ${!doc.vectorized ? `<button class="btn btn-small" onclick="vectorizeDocument('${doc.id}')" style="margin-top: 4px;">Vectorize</button>` : ''}
-            </div>
-        `).join('');
-    }
-
-    // Event listeners
-    askButton.addEventListener('click', askQuestion);
-    questionInput.addEventListener('keypress', (e) => {
-        if (e.key === 'Enter') askQuestion();
+    // Clear chat
+    clearBtn.addEventListener('click', () => {
+      chatEl.innerHTML = '<div class="text-sm text-slate-600">🧹 Cleared. Ask away…</div>';
+      chatEl.scrollTop = 0;
     });
 
-    // Load existing documents on page load
-    fetch('/documents')
-        .then(response => response.json())
-        .then(data => {
-            uploadedDocuments = data.documents || [];
-            updateDocumentsPanel();
-        })
-        .catch(error => console.error('Error loading documents:', error));
-</script>
+    // Upload helpers
+    function createProgressRow(name) {
+      const row = document.createElement('div');
+      row.className = 'border border-slate-200 rounded-lg p-3';
+      row.innerHTML = `
+        <div class="text-sm font-medium mb-2 truncate" title="${name}">${name}</div>
+        <div class="w-full bg-[#fde7ea] rounded-full h-2.5 overflow-hidden">
+          <div class="progress-bar bg-[#e4002b] h-2.5 rounded-full" style="width:0%"></div>
+        </div>
+        <div class="mt-1 text-xs text-slate-600"><span class="progress-text">0%</span></div>
+      `;
+      uploadProgressList.prepend(row);
+      return row;
+    }
+
+    function setProgress(row, pct) {
+      const bar = row.querySelector('.progress-bar');
+      const txt = row.querySelector('.progress-text');
+      bar.style.width = `${pct}%`;
+      txt.textContent = `${Math.max(0, Math.min(100, Math.round(pct)))}%`;
+    }
+
+    function uploadSingleFile(file, row) {
+      return new Promise((resolve) => {
+        const form = new FormData();
+        form.append('file', file);
+
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', '/upload_pdf', true);
+
+        xhr.upload.onprogress = (e) => {
+          if (e.lengthComputable) {
+            const pct = (e.loaded / e.total) * 100;
+            setProgress(row, pct);
+          }
+        };
+
+        xhr.onreadystatechange = () => {
+          if (xhr.readyState === 4) {
+            try {
+              const ok = xhr.status >= 200 && xhr.status < 300;
+              const out = JSON.parse(xhr.responseText || '{}');
+              if (ok) {
+                setProgress(row, 100);
+                logUpload(`Uploaded: ${file.name}`);
+              } else {
+                logUpload(`Upload failed: ${out.error || xhr.statusText || 'unknown'}`, false);
+              }
+            } catch (e) {
+              logUpload(`Upload error: ${(e && e.message) || 'parse error'}`, false);
+            }
+            resolve();
+          }
+        };
+
+        xhr.onerror = () => {
+          logUpload(`Upload error: network error for ${file.name}`, false);
+          resolve();
+        };
+
+        xhr.send(form);
+      });
+    }
+
+    async function handleFiles(fileList) {
+      for (const file of fileList) {
+        const row = createProgressRow(file.name);
+        await uploadSingleFile(file, row);
+      }
+      await loadDocs();
+    }
+
+    // Upload events
+    dropZone.addEventListener('click', () => fileInput.click());
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('border-indigo-400');
+    });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('border-indigo-400'));
+    dropZone.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('border-indigo-400');
+      await handleFiles(e.dataTransfer.files);
+    });
+    fileInput.addEventListener('change', async (e) => {
+      await handleFiles(e.target.files);
+      e.target.value = '';
+    });
+
+    // Test setup panel
+    function escapeHtml(s){ return s.replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+
+    async function runTestSetup() {
+        const el = document.getElementById('testStatus');
+        el.innerHTML = '<div class="text-slate-600">Running checks…</div>';
+
+        try {
+            const res = await fetch('/test_setup', { cache: 'no-store' });
+            const raw = await res.text();
+            let data;
+            try { data = JSON.parse(raw); } catch { data = { raw }; }
+
+            // ---- Prefer the normalized keys your backend now returns ----
+            const bed = data.bedrock || {};
+            const cb  = data.couchbase || {};      // <— prefer this first
+            const cap = data.capella_config || {}; // <— fallback / legacy echo
+
+            // Bedrock models/region
+            const region      = bed.region || data.region || '—';
+            const embModel    = bed.embedding_model || (data.rag_config && data.rag_config.embedding_model) || '—';
+            const genModel    = bed.generation_model || (data.rag_config && data.rag_config.generation_model) || '—';
+
+            // Bedrock test metrics (with fallbacks to older shapes)
+            const embTest     = bed.embedding_test || {};
+            const genTest     = bed.generation_test || {};
+            const embDim      = (typeof embTest.dim === 'number') ? embTest.dim : (embTest.dimension || embTest.size || '—');
+            const embLatency  = (typeof embTest.latency_ms === 'number') ? embTest.latency_ms : null;
+            const genLatency  = (typeof genTest.latency_ms === 'number') ? genTest.latency_ms : null;
+
+            // Couchbase identifiers + latency
+            const bucket      = cb.bucket || cap.bucket || '—';
+            const scope       = cb.scope || cap.scope || '—';
+            const collection  = cb.collection || cap.collection || '—';
+            const cbLatency   = (typeof cb.latency_ms === 'number') ? cb.latency_ms
+                                : (typeof cap.latency_ms === 'number') ? cap.latency_ms
+                                : null;
+
+            const bedOk = (bed.ok === true) || !!(embTest.ok || genTest.ok);
+            const cbOk  = (cb.ok === true) || (cap.ok === true);
+
+            // Details JSON (kept compact and scrollable)
+            const capJson   = escapeHtml(JSON.stringify(cb.ok ? cb : (Object.keys(cap).length ? cap : {}), null, 2));
+            const extras =
+                data.extra || {
+                    python_executable: data.python_executable,
+                    script_path: data.script_path,
+                    script_exists: data.script_exists,
+                    upload_folder: data.upload_folder,
+                    upload_folder_exists: data.upload_folder_exists,
+                    script_test: data.script_test
+                };
+            const extraJson = escapeHtml(JSON.stringify(extras, null, 2));
+
+            // Build UI
+            el.innerHTML = `
+                <div class="grid grid-cols-1 gap-3">
+                <div>
+                    <div class="text-xs uppercase tracking-wide text-slate-500">Bedrock</div>
+                    <div class="mt-1 text-sm">${bedOk ? '✅ OK' : '❌ Error / not configured'}</div>
+                    <div class="mt-1 text-xs">Region: <span class="font-mono">${escapeHtml(region)}</span></div>
+                    <div class="mt-1 text-xs">Embedding: <span class="font-mono">${escapeHtml(embModel)}</span>
+                    ${embDim !== '—' ? `<span class="text-xs text-slate-500"> • dim: ${embDim}</span>` : ''}
+                    ${embLatency != null ? `<span class="text-xs text-slate-500"> • ${embLatency} ms</span>` : ''}
+                    </div>
+                    <div class="mt-1 text-xs">Generation: <span class="font-mono">${escapeHtml(genModel)}</span>
+                    ${genLatency != null ? `<span class="text-xs text-slate-500"> • ${genLatency} ms</span>` : ''}
+                    </div>
+                </div>
+
+                <div>
+                    <div class="text-xs uppercase tracking-wide text-slate-500">Couchbase</div>
+                    <div class="mt-1 text-sm">${cbOk ? '✅ OK' : '❌ Error / not connected'}</div>
+                    <div class="mt-1 text-xs">
+                    Bucket/Scope/Collection:
+                    <span class="font-mono">${escapeHtml(bucket)} / ${escapeHtml(scope)} / ${escapeHtml(collection)}</span>
+                    ${cbLatency != null ? `<span class="text-xs text-slate-500"> • ${cbLatency} ms</span>` : ''}
+                    </div>
+                </div>
+
+                <details class="mt-2">
+                    <summary class="text-xs text-slate-600 cursor-pointer">Details</summary>
+                    <div class="mt-2 grid grid-cols-1 md:grid-cols-2 gap-3 max-h-60 overflow-auto">
+                    <div>
+                        <div class="text-xs font-semibold text-slate-600 mb-1">Capella / Couchbase</div>
+                        <pre class="mono prewrap bg-slate-50 border rounded p-2 text-xs">${capJson || '{}'}</pre>
+                    </div>
+                    <div>
+                        <div class="text-xs font-semibold text-slate-600 mb-1">Extra</div>
+                        <pre class="mono prewrap bg-slate-50 border rounded p-2 text-xs">${extraJson}</pre>
+                    </div>
+                    </div>
+                </details>
+                </div>
+            `;
+
+            showToast('Test setup OK');
+        } catch (e) {
+            document.getElementById('testStatus').innerHTML =
+                `<div class="text-rose-700 text-sm">${e.message || 'Test failed'}</div>`;
+            showToast('Test setup failed', false);
+        }
+    }
+
+    // ---- Event bindings ----
+    document.addEventListener('click', (ev) => {
+      const el = ev.target.closest('#refreshDocs');
+      if (!el) return;
+
+      ev.preventDefault();
+      console.log('Refresh clicked (delegated)');
+      el.disabled = true;
+      const oldText = el.textContent;
+      el.textContent = 'Refreshing…';
+
+      loadDocs(true)
+        .catch(err => console.error('loadDocs failed:', err))
+        .finally(() => {
+          el.disabled = false;
+          el.textContent = oldText;
+        });
+    });
+
+    askBtn.addEventListener('click', ask);
+    questionEl.addEventListener('keydown', (e)=>{ if(e.key==='Enter') ask(); });
+    runTestSetupBtn.addEventListener('click', runTestSetup);
+
+    // ---- Init ----
+    loadDocs();
+  </script>
 </body>
-</html>""")
-    else:
-        print(f"Template file already exists at: {template_file}")
+</html>
+                    """
+    with open(template_file, "w", encoding="utf-8") as f:
+        f.write(html)
+
+    return template_file
 
 
 if __name__ == '__main__':
@@ -1070,8 +1196,8 @@ if __name__ == '__main__':
     print(f"Server running at http://localhost:{SERVER_PORT}/")
     
     # Create the HTML template
-    create_index_html()
-    
+    _ = create_index_html()  # respects FORCE_REGENERATE_INDEX; pass force=True to override   
+     
     # Check setup on startup
     rag_script = get_script_path()
     

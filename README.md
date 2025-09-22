@@ -86,6 +86,9 @@ COUCHBASE_COLLECTION=your_collection_name
 
 # Python app configuration
 SERVER_PORT=your_local_free_port 
+
+# Force regernation of template/index.html, set to 1 for development, 0 otherwise
+FORCE_REGENERATE_INDEX=0
 ```
 
 ## Usage
@@ -129,6 +132,30 @@ The application uses Berock embedding and generation models. Models are defined 
 | `/search` | POST | Perform semantic search queries |
 
 ## Troubleshooting
+
+### Testing via CLI
+
+Note: specify port number in use if not 5000
+
+Upload path:
+```bash
+curl -F "file=@/path/to/any.pdf" http://localhost:5000/upload_pdf
+```
+
+List docs:
+```bash
+curl http://localhost:5000/documents
+```
+
+Ask a question:
+```bash
+curl -H "Content-Type: application/json" -d '{"question":"hello world","top_k":3}' http://localhost:5000/ask_question
+```
+
+Test setup / health:
+```bash
+curl -s http://localhost:5000/test_setup | python -m json.tool
+```
 
 ### Common Issues
 
