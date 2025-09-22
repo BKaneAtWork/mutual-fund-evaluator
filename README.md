@@ -1,14 +1,43 @@
-# AI East Strat
+# StratEast Advisors – Fund Evaluator
 
-An AI-powered strategy platform that integrates Couchbase for data storage and OpenAI models for document processing and semantic search. Upload documents (PDF, DOCX), extract content, generate embeddings, and perform intelligent queries through vector search.
+## Application Summary
 
-## Features
+This is a **Flask-based Retrieval-Augmented Generation (RAG) application** that integrates:
 
-- **Document Processing**: Upload and process PDF and DOCX documents
-- **Content Embedding**: Extract and embed content using Sentence Transformers
-- **Vector Storage**: Store document embeddings in Couchbase with Vector Search
-- **Semantic Search**: Perform intelligent queries using Couchbase Vector Search
-- **Web Interface**: Flask-based web application for easy interaction
+## 1. Frontend Web UI
+- A lightweight HTML/JS interface served by Flask.  
+- Supports:
+  - Uploading PDF documents.  
+  - Monitoring per-file upload progress.  
+  - Refreshing and listing stored documents.  
+  - Asking natural language questions about uploaded documents.  
+  - A “Test Setup” panel to check AWS Bedrock and Couchbase Capella health.  
+  - Inline chat-like Q&A display with scrollable history.  
+
+## 2. Backend (Flask app: `app_py.py`)
+- Routes for:
+  - Document upload (`/upload_pdf`)  
+  - Vectorization (`/vectorize`)  
+  - Querying (`/ask`)  
+  - Health check (`/test_setup`)  
+- Calls into the RAG pipeline (`capella-mpt-rag.py`) via subprocess execution, passing CLI arguments.  
+- Manages status feedback for the web UI (progress bars, logging).  
+
+## 3. RAG Pipeline (script: `capella-mpt-rag.py`)
+- Handles ingestion pipeline:
+  - Extracts text from PDFs.  
+  - Chunks text into semantically manageable pieces.  
+  - Generates embeddings using **Amazon Bedrock** (e.g., `amazon.titan-embed-text-v2:0`).  
+  - Stores chunk documents with vectors + metadata into **Couchbase Capella**.  
+- Handles query answering:
+  - Embeds the user query with Bedrock.  
+  - Performs a vector similarity search in Couchbase Capella.  
+  - Uses Bedrock text generation models (e.g., `anthropic.claude-3-haiku-20240307-v1:0`) to synthesize an answer from retrieved context.  
+
+## 4. Infrastructure
+- **Couchbase Capella**: vector storage, indexing, and retrieval.  
+- **AWS Bedrock**: foundation models for embeddings and reasoning.  
+- **Configuration**: managed via environment variables (`.env`) or CLI arguments (e.g., model IDs, credentials, connection strings).  
 
 ## Project Structure
 ```
@@ -26,7 +55,8 @@ ai-east-strat/
 └── README.md             # Project documentation
 ```
 
-## Architecture Overview
+## Architecture Diagram
+
 
 ![Architecture Diagram](assets/architecture.png)
 
