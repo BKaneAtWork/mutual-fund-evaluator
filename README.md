@@ -48,7 +48,6 @@ ai-east-strat/
 ├── app_py.py             # Flask web server
 ├── capella-mpt-rag.py    # Document parsing and embedding logic
 ├── requirements.txt      # Python dependencies
-├── setup.py              # Packaging script
 ├── .gitignore            # Git exclusions
 ├── .env                  # environment variables
 ├── LICENSE               # license
@@ -150,7 +149,7 @@ Ensure your Couchbase cluster has:
 
 ### Bedrock Models
 The application uses Berock embedding and generation models. Models are defined in `.env` file but the tested models are: 
-- Embedding model is `all-MiniLM-L6-v2` 
+- Embedding model is `amazon.titan-embed-text-v2:0` 
 - Generation model is `anthropic.claude-3-haiku-20240307-v1:0`
 
 ## API Endpoints
