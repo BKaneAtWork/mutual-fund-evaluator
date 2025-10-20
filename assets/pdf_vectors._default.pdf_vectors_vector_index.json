@@ -1,0 +1,74 @@
+{
+  "type": "fulltext-index",
+  "name": "pdf_vectors._default.pdf_vectors_vector_index",
+  "uuid": "48da288a1114399f",
+  "sourceType": "gocbcore",
+  "sourceName": "pdf_vectors",
+  "sourceUUID": "312a9fc34bdc3d899ac9b8a6856a50b8",
+  "planParams": {
+    "maxPartitionsPerPIndex": 1024,
+    "indexPartitions": 1
+  },
+  "params": {
+    "doc_config": {
+      "docid_prefix_delim": "",
+      "docid_regexp": "",
+      "mode": "scope.collection.type_field",
+      "type_field": "type"
+    },
+    "mapping": {
+      "analysis": {},
+      "default_analyzer": "standard",
+      "default_datetime_parser": "dateTimeOptional",
+      "default_field": "_all",
+      "default_mapping": {
+        "dynamic": false,
+        "enabled": false
+      },
+      "default_type": "_default",
+      "docvalues_dynamic": false,
+      "index_dynamic": true,
+      "store_dynamic": true,
+      "type_field": "_type",
+      "types": {
+        "_default.chunks": {
+          "dynamic": false,
+          "enabled": true,
+          "properties": {
+            "text": {
+              "dynamic": false,
+              "enabled": true,
+              "fields": [
+                {
+                  "analyzer": "en",
+                  "index": true,
+                  "name": "text",
+                  "type": "text"
+                }
+              ]
+            },
+            "vector": {
+              "dynamic": false,
+              "enabled": true,
+              "fields": [
+                {
+                  "dims": 1024,
+                  "index": true,
+                  "name": "vector",
+                  "similarity": "cosine",
+                  "type": "vector",
+                  "vector_index_optimized_for": "recall"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "store": {
+      "indexType": "scorch",
+      "segmentVersion": 16
+    }
+  },
+  "sourceParams": {}
+}

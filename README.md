@@ -45,6 +45,7 @@ ai-east-strat/
 ├── assets/
 │   ├── architecture.png
 │   └── architecture.drawio
+│   └── pdf_vectors._default.pdf_vectors_vector_index.json  # vector search index definition file to assets
 ├── app_py.py             # Flask web server
 ├── capella-mpt-rag.py    # Document parsing and embedding logic
 ├── requirements.txt      # Python dependencies
@@ -144,7 +145,7 @@ python capella-mpt-rag.py --help
 ### Couchbase Setup
 Ensure your Couchbase cluster has:
 - Search service enabled
-- Vector search index configured
+- Vector search index configured (use index definition file in assets folder)
 - Appropriate user permissions for read/write operations
 
 ### Bedrock Models
